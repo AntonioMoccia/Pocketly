@@ -9,6 +9,7 @@ import {
   Button,
   Card,
   Checkbox,
+  ChipRadio,
   Field,
   Input,
   Select,
@@ -52,6 +53,8 @@ export function AccountForm({
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
   const [state, action, pending] = useActionState(saveAccountAction, idleState);
+  // Alla creazione si chiede da dove arriveranno saldo e movimenti.
+  const [source, setSource] = useState<"manual" | "bank">("manual");
 
   const [parentId, setParentId] = useState(account?.parentId ?? defaultParentId ?? "");
   const parent = parents.find((row) => row.id === parentId);
@@ -194,6 +197,33 @@ export function AccountForm({
           >
             <AmountInput id="account-balance" name="initialBalance" placeholder="0,00" />
           </Field>
+        ) : null}
+
+        {!account?.id ? (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-ink">{t("sourceQuestion")}</legend>
+            <div className="flex flex-wrap gap-2">
+              <ChipRadio
+                name="source"
+                value="manual"
+                checked={source === "manual"}
+                onChange={() => setSource("manual")}
+              >
+                {t("sourceManual")}
+              </ChipRadio>
+              <ChipRadio
+                name="source"
+                value="bank"
+                checked={source === "bank"}
+                onChange={() => setSource("bank")}
+              >
+                {t("sourceBank")}
+              </ChipRadio>
+            </div>
+            <p className="text-xs text-ink-muted">
+              {source === "bank" ? t("sourceBankHelp") : t("sourceManualHelp")}
+            </p>
+          </fieldset>
         ) : null}
 
         <Checkbox

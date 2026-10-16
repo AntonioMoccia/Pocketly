@@ -9,6 +9,8 @@ import { Badge, Card, EmptyState, PageHeader, cn } from "@/components/ui";
 import { EnvelopeBar } from "@/components/charts";
 import { CoverPanel } from "./cover-panel";
 
+import { BackLink } from "@/components/back-link";
+
 export const dynamic = "force-dynamic";
 
 export default async function EnvelopePage({
@@ -40,23 +42,18 @@ export default async function EnvelopePage({
 
   return (
     <div className="space-y-5">
-      <Link href="/transactions" className="text-sm font-semibold text-accent hover:underline">
-        ← {t("backToTransactions")}
-      </Link>
+      <BackLink fallback="/transactions" label={t("back")} />
 
-      <PageHeader
-        title={envelope.name}
-        actions={
-          <>
-            <Badge tone="neutral">
-              {t(`kinds.${envelope.kind}`)} · {envelope.accountName}
-            </Badge>
-            <Badge tone="neutral">
-              {envelope.leftoverPolicy === "sweep" ? t("policySweep") : t("policyAccumulate")}
-            </Badge>
-          </>
-        }
-      />
+      {/* Come nel disegno: le etichette stanno accanto al nome del Pocket. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">{envelope.name}</h1>
+        <Badge tone="accent">
+          {t(`kinds.${envelope.kind}`)} · {envelope.accountName}
+        </Badge>
+        <span className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-ink-secondary">
+          {envelope.leftoverPolicy === "sweep" ? t("policySweep") : t("policyAccumulate")}
+        </span>
+      </header>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
         <div className="space-y-4">

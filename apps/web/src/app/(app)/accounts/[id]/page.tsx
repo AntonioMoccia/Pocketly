@@ -23,25 +23,37 @@ import {
   Th,
 } from "@/components/ui";
 import { AccountForm } from "../account-form";
+import { AccountBankLink } from "./bank-link";
+import { listTransactions } from "@/data/transactions";
+import { cn, pocketDot } from "@/components/ui";
 import { archiveAccountAction, deleteAccountAction } from "@/app/actions/accounts";
 
 export const dynamic = "force-dynamic";
 
-export default async function AccountDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AccountDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ bank?: string; connect?: string }>;
+}) {
   const context = await requireContext();
   const t = await getTranslations("accounts");
   const tCommon = await getTranslations("common");
   const { id } = await params;
+  const { bank: justConnected, connect } = await searchParams;
 
   const account = await getAccount(id);
   if (!account) notFound();
 
-  const [accounts, institutions, members, history, rates] = await Promise.all([
+  const [accounts, institutions, members, history, rates, movements] = await Promise.all([
     listAccounts({ includeArchived: true }),
     listInstitutions(),
     listMembers(),
     accountHistory(id),
     ratesForDate(today()),
+    // Ultimi movimenti del conto, Pocket compresi.
+    listTransactions({ accountId: id, limit: 12 }),
   ]);
 
   // Un conto principale non ha saldo suo: si vede il totale dei Pocket e la
@@ -106,6 +118,87 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
           </p>
         </Card>
       </div>
+
+      <AccountBankLink
+        account={{
+          id: account.id,
+          name: account.name,
+          parentId: account.parentId,
+          currency: account.currency,
+          isDefault: account.isDefault,
+          virtual: account.virtual,
+          archived: account.archived,
+        }}
+        locale={context.locale}
+        role={context.role}
+        justConnected={Boolean(justConnected)}
+        askConnect={connect === "1"}
+        pockets={children
+          .filter((row) => !row.isDefault)
+          .map((row) => ({ id: row.id, name: row.name }))}
+      />
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("movements")}</CardTitle>
+          {movements.length > 0 ? (
+            <Link href={`/transactions?account=${id}`} className="text-sm font-semibold text-accent hover:underline">
+              {t("allMovements")}
+            </Link>
+          ) : null}
+        </CardHeader>
+        <CardBody>
+          {movements.length === 0 ? (
+            <p className="text-sm text-ink-muted">{t("noMovements")}</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {movements.map((row) => {
+                const income = row.amount > 0;
+                const onPocket = row.accountId !== id;
+                return (
+                  <li key={row.id}>
+                    <Link
+                      href={`/transactions/${row.id}`}
+                      className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-2.5 hover:bg-surface-2"
+                    >
+                      <span className="w-12 shrink-0 text-xs text-ink-muted">
+                        {new Intl.DateTimeFormat(context.locale, { day: "numeric", month: "short", timeZone: "UTC" }).format(
+                          new Date(`${row.date}T00:00:00Z`),
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium text-ink">{row.description}</span>
+                        <span className="flex min-w-0 items-center gap-1.5 truncate text-xs text-ink-muted">
+                          {row.envelopeName ? (
+                            <span
+                              aria-hidden="true"
+                              className={cn("size-2 shrink-0 rounded-full", pocketDot(row.envelopeColor ?? 0))}
+                            />
+                          ) : null}
+                          {[
+                            row.transferGroupId ? t("movementTransfer") : (row.categoryName ?? t("movementUncategorized")),
+                            onPocket ? row.accountName : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      </span>
+                      <span
+                        className={cn(
+                          "tabular shrink-0 font-semibold",
+                          row.transferGroupId ? "text-ink-muted" : income ? "text-good" : "text-ink",
+                        )}
+                      >
+                        {formatMoney(row.amount, row.currency, context.locale, { showSign: income })}
+                      </span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardBody>
+      </Card>
 
       {isContainer ? (
         <Card>

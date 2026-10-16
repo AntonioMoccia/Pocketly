@@ -8,6 +8,7 @@ import { listEnvelopes } from "@/data/envelopes";
 import { formatDate, startOfMonth } from "@pocketly/domain/date";
 import { Card, LinkButton } from "@/components/ui";
 import { CategorizeForm } from "./categorize-form";
+import { BackLink } from "@/components/back-link";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export default async function TransactionDetailPage({
   const context = await requireContext();
   const t = await getTranslations("transactions");
   const tPayday = await getTranslations("payday");
+  const tCommon = await getTranslations("common");
   const { id } = await params;
 
   const transaction = await getTransaction(id);
@@ -45,9 +47,7 @@ export default async function TransactionDetailPage({
 
   return (
     <div className="mx-auto max-w-lg space-y-5">
-      <Link href="/transactions" className="text-sm font-semibold text-accent hover:underline">
-        ← {t("title")}
-      </Link>
+      <BackLink fallback="/transactions" label={tCommon("back")} />
 
       {queue.length > 0 ? (
         <p className="text-sm text-ink-muted">

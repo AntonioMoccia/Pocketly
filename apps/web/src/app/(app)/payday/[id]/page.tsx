@@ -4,6 +4,7 @@ import { requireContext } from "@/lib/session";
 import { getPayday } from "@/data/payday";
 import { listEnvelopes } from "@/data/envelopes";
 import { listAccounts } from "@/data/accounts";
+import { listTemplates } from "@/data/templates";
 import { formatDate, today } from "@pocketly/domain/date";
 import { PaydayWizard } from "./wizard";
 
@@ -24,9 +25,10 @@ export default async function PaydayDetailPage({
   const payday = await getPayday(id);
   if (!payday) notFound();
 
-  const [envelopes, accounts] = await Promise.all([
+  const [envelopes, accounts, templates] = await Promise.all([
     listEnvelopes(),
     listAccounts(),
+    listTemplates(),
   ]);
 
   const byId = new Map(accounts.map((account) => [account.id, account]));
@@ -44,6 +46,7 @@ export default async function PaydayDetailPage({
         }).format(new Date(`${payday.date}T00:00:00Z`)),
       })}
       dateLabel={formatDate(payday.date, context.locale)}
+      templateName={templates.find((template) => template.id === payday.templateId)?.name ?? null}
       payday={{
         id: payday.id,
         date: payday.date,
@@ -85,6 +88,7 @@ export default async function PaydayDetailPage({
         institutionName: account.institutionName,
         parentId: account.parentId,
         isDefault: account.isDefault,
+        virtual: account.virtual,
         parentName: account.parentId ? (byId.get(account.parentId)?.name ?? null) : null,
       }))}
     />

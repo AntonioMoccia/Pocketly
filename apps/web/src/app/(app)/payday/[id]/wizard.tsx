@@ -76,6 +76,7 @@ export function PaydayWizard({
   today,
   title,
   dateLabel,
+  templateName = null,
 }: {
   step: number;
   payday: PaydayView;
@@ -85,6 +86,8 @@ export function PaydayWizard({
   today: string;
   title: string;
   dateLabel: string;
+  /** Nome del modello applicato, per il titolo del passo 2. */
+  templateName?: string | null;
 }) {
   const t = useTranslations("payday");
   const current = Math.min(4, Math.max(1, step));
@@ -145,7 +148,13 @@ export function PaydayWizard({
       {current === 1 ? (
         <IncomeStep payday={payday} accounts={accounts} locale={locale} />
       ) : current === 2 ? (
-        <AllocationStep payday={payday} envelopes={envelopes} locale={locale} />
+        <AllocationStep
+          payday={payday}
+          envelopes={envelopes}
+          accounts={accounts}
+          locale={locale}
+          templateName={templateName}
+        />
       ) : current === 3 ? (
         <TransfersStep payday={payday} envelopes={envelopes} locale={locale} />
       ) : (
@@ -254,11 +263,15 @@ function HiddenLine({
 function AllocationStep({
   payday,
   envelopes,
+  accounts,
   locale,
+  templateName,
 }: {
   payday: PaydayView;
   envelopes: Envelope[];
+  accounts: BalanceAccount[];
   locale: string;
+  templateName: string | null;
 }) {
   const t = useTranslations("payday");
   const tCommon = useTranslations("common");
@@ -316,7 +329,9 @@ function AllocationStep({
 
       <Card className="p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-ink">{t("linesTitle")}</h2>
+          <h2 className="text-lg font-bold text-ink">
+            {templateName ? t("templateTitle", { name: templateName }) : t("linesTitle")}
+          </h2>
           <Button type="button" variant="secondary" size="sm" onClick={addLine}>
             + {t("addLine")}
           </Button>
@@ -512,19 +527,15 @@ function AllocationStep({
             </p>
           ) : null}
 
-          <Button type="submit" size="lg" className="mt-4 w-full" disabled={pending}>
-            {pending ? tCommon("saving") : tCommon("save")}
+          <Button type="submit" name="next" value="3" size="lg" className="mt-4 w-full" disabled={pending}>
+            {pending ? tCommon("saving") : t("goToTransfers")}
           </Button>
-
-          <Link
-            href={`/payday/${payday.id}?step=3`}
-            className="mt-2 flex h-11 w-full items-center justify-center rounded-full bg-surface-2 font-semibold text-ink"
-          >
-            {t("goToTransfers")}
-          </Link>
+          <Button type="submit" variant="ghost" className="mt-1 w-full" disabled={pending}>
+            {tCommon("save")}
+          </Button>
         </Card>
 
-        <TransferSummary payday={payday} lines={lines} envelopes={envelopes} locale={locale} />
+        <TransferSummary payday={payday} lines={lines} envelopes={envelopes} accounts={accounts} locale={locale} />
       </div>
     </form>
   );
@@ -538,16 +549,28 @@ function TransferSummary({
   payday,
   lines,
   envelopes,
+  accounts,
   locale,
 }: {
   payday: PaydayView;
   lines: Line[];
   envelopes: Envelope[];
+  accounts: BalanceAccount[];
   locale: string;
 }) {
   const t = useTranslations("payday");
   const envelopeById = new Map(envelopes.map((envelope) => [envelope.id, envelope]));
-  const accountName = new Map(envelopes.map((envelope) => [envelope.accountId, envelope.accountName]));
+  const accountById = new Map(accounts.map((account) => [account.id, account]));
+  const accountName = new Map(accounts.map((account) => [account.id, account.name]));
+  for (const envelope of envelopes) {
+    if (!accountName.has(envelope.accountId)) accountName.set(envelope.accountId, envelope.accountName);
+  }
+  // Dove stanno davvero i soldi: il Principale e i Pocket virtuali di un conto
+  // collegato sono il conto stesso, verso di loro non c'e bonifico da fare.
+  const home = (accountId: string) => {
+    const account = accountById.get(accountId);
+    return account?.parentId && (account.isDefault || account.virtual) ? account.parentId : accountId;
+  };
 
   const plan = computeAllocation(
     payday.amountCents,
@@ -568,12 +591,12 @@ function TransferSummary({
     if (!line.envelopeId || line.plannedCents === 0) continue;
     const envelope = envelopeById.get(line.envelopeId);
     if (!envelope) continue;
-    const key = envelope.accountId;
+    const key = home(envelope.accountId);
     groups.set(key, (groups.get(key) ?? 0) + line.plannedCents);
   }
 
   if (groups.size === 0) return null;
-  const source = payday.accountId;
+  const source = payday.accountId ? home(payday.accountId) : null;
 
   return (
     <Card tone="accent" className="p-5">

@@ -1,10 +1,10 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { saveBalancesAction } from "@/app/actions/accounts";
 import { idleState } from "@/lib/action-state";
-import { AmountInput, Button, Card, Input, Label } from "@/components/ui";
+import { AmountInput, Button, Card, Label } from "@/components/ui";
 import { formatMoney, toMajor } from "@pocketly/domain/money";
 
 export type BalanceAccount = {
@@ -17,6 +17,8 @@ export type BalanceAccount = {
   parentId: string | null;
   isDefault: boolean;
   parentName: string | null;
+  /** Pocket virtuale di un conto collegato: i soldi stanno sul conto. */
+  virtual?: boolean;
 };
 
 const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
@@ -34,14 +36,21 @@ export function BalancesPanel({
   locale,
   today,
   compact = false,
+  onlyUnlinked = false,
+  limit,
 }: {
   accounts: BalanceAccount[];
   locale: string;
   today: string;
   compact?: boolean;
+  /** Ci sono conti collegati alla banca: qui restano solo gli altri. */
+  onlyUnlinked?: boolean;
+  /** Quanti campi mostrare prima di "+ altri N Pocket". */
+  limit?: number;
 }) {
   const t = useTranslations("balances");
   const [state, action, pending] = useActionState(saveBalancesAction, idleState);
+  const [expanded, setExpanded] = useState(false);
 
   // Un gruppo per conto principale, in ordine alfabetico: prima il Pocket di
   // default, poi gli altri Pocket in ordine alfabetico.
@@ -62,33 +71,30 @@ export function BalancesPanel({
       ),
     }));
 
+  // Un campo per Pocket, "Conto · Pocket" come nel disegno. Con un limite,
+  // i primi restano visibili e gli altri si aprono a richiesta.
+  const rows = ordered.flatMap((group) =>
+    group.rows.map((account) => ({ account, label: `${group.title} · ${account.name}` })),
+  );
+  const visible = limit && !expanded ? rows.slice(0, limit) : rows;
+  const hidden = rows.length - visible.length;
+
   return (
     <Card tone={compact ? "plain" : "accent"} className="p-5">
       <h2 className="text-lg font-bold text-ink">{t("title")}</h2>
-      <p className="mt-1 text-sm text-ink-secondary">{t("subtitle")}</p>
+      <p className="mt-1 text-sm text-ink-secondary">
+        {onlyUnlinked ? t("subtitleUnlinked") : t("subtitle")}
+      </p>
 
-      <form action={action} className="mt-4 space-y-5">
-        <div>
-          <Label htmlFor="balance-date">{t("asOf")}</Label>
-          <Input
-            id="balance-date"
-            name="date"
-            type="date"
-            defaultValue={today}
-            max={today}
-            className="mt-1.5 bg-surface-1"
-          />
-        </div>
+      <form action={action} className="mt-4 space-y-4">
+        <input type="hidden" name="date" value={today} />
 
-        {ordered.map((group) => (
-          <fieldset key={group.id} className="space-y-2.5">
-            <legend className="text-xs font-bold uppercase tracking-wide text-ink-muted">
-              {group.title}
-            </legend>
-            {group.rows.map((account) => (
+        {rows.length === 0 ? <p className="text-sm text-ink-muted">{t("allLinked")}</p> : null}
+
+        {visible.map(({ account, label }) => (
               <div key={account.id}>
                 <Label htmlFor={`balance-${account.id}`} className="text-ink">
-                  {account.name}
+                  {label}
                 </Label>
                 <AmountInput
                   id={`balance-${account.id}`}
@@ -114,9 +120,17 @@ export function BalancesPanel({
                   </p>
                 )}
               </div>
-            ))}
-          </fieldset>
         ))}
+
+        {hidden > 0 ? (
+          <button
+            type="button"
+            onClick={() => setExpanded(true)}
+            className="text-sm font-medium text-ink-muted hover:text-ink"
+          >
+            {t("showMore", { count: hidden })}
+          </button>
+        ) : null}
 
         {state.status === "error" && !state.fieldErrors ? (
           <p className="text-sm font-medium text-critical" role="alert">

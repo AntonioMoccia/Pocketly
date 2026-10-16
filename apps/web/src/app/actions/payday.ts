@@ -147,7 +147,9 @@ export async function saveAllocationsAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  return runAction(async () => {
+  // "Avanti: bonifici" salva e passa al passo 3; "Salva" resta qui.
+  const goNext = formData.get("next") === "3";
+  const result = await runAction(async () => {
     await requireWritableContext();
     const incomeId = String(formData.get("incomeId") ?? "");
     if (!incomeId) return fail("errors.notFound");
@@ -170,8 +172,10 @@ export async function saveAllocationsAction(
       lines: readLines(formData, payday.currency),
     });
     refresh(incomeId);
-    return ok();
+    return ok({ id: incomeId });
   });
+  if (result.status === "success" && goNext && result.id) redirect(`/payday/${result.id}?step=3`);
+  return result;
 }
 
 export async function toggleAllocationAction(formData: FormData): Promise<void> {

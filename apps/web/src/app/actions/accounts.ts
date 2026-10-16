@@ -81,6 +81,10 @@ export async function saveAccountAction(
     return ok({ id });
   });
 
+  // Chi ha scelto "Collego una banca" arriva sul conto, alla sezione bancaria.
+  if (result.status === "success" && formData.get("source") === "bank" && result.id) {
+    redirect(`/accounts/${result.id}?connect=1#bank`);
+  }
   if (result.status === "success" && redirectTo) redirect(redirectTo);
   return result;
 }

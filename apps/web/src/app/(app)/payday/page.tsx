@@ -26,7 +26,7 @@ import {
 import { StartPaydayForm, type StartPrefill } from "./start-form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Entrate" };
+export const metadata = { title: "Ripartizione" };
 
 export default async function PaydayPage({
   searchParams,
