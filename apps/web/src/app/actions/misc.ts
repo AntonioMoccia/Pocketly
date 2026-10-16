@@ -275,6 +275,46 @@ export async function removeMemberAction(formData: FormData): Promise<void> {
   revalidatePath("/settings");
 }
 
+/**
+ * Ripristina un backup JSON: sostituisce tutti i dati dell'household. Il
+ * file passa intero all'API, che lo applica in una sola transazione.
+ */
+export async function restoreBackupAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  return runAction(async () => {
+    const context = await requireWritableContext();
+    assertOwner(context);
+
+    const file = formData.get("file");
+    if (!(file instanceof File) || file.size === 0) return fail("settings.restoreNoFile");
+    if (file.size > 30_000_000) return fail("settings.restoreTooLarge");
+    if (formData.get("confirm") !== "on") return fail("settings.restoreConfirmMissing");
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(await file.text());
+    } catch {
+      return fail("settings.restoreInvalid");
+    }
+
+    const { restored } = await api.post<{ restored: Record<string, number> }>(
+      "/backup/restore",
+      payload,
+    );
+
+    revalidatePath("/", "layout");
+    return ok({
+      messageKey: "settings.restoreDone",
+      messageValues: {
+        accounts: restored.accounts ?? 0,
+        transactions: restored.transactions ?? 0,
+      },
+    });
+  });
+}
+
 export async function snapshotNowAction(): Promise<void> {
   await requireWritableContext();
   await api.post("/networth/snapshot", {});

@@ -32,6 +32,7 @@ import { InviteForm } from "./invite-form";
 import { SecurityForm } from "./security-form";
 import { CloseMonthForm } from "./close-month-form";
 import { CategoriesManager } from "./categories-manager";
+import { RestoreForm } from "./restore-form";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Impostazioni" };
@@ -294,6 +295,7 @@ export default async function SettingsPage() {
           </div>
           <p className="text-xs text-ink-muted">{t("exportHelp")}</p>
           <p className="text-xs text-ink-muted">{t("backupHelp")}</p>
+          {role === "owner" ? <RestoreForm /> : null}
         </CardBody>
       </Card>
 
