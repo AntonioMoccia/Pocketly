@@ -16,6 +16,7 @@ import {
 import type { Response } from "express";
 import { ZodError } from "zod";
 import { AuthorizationError, CannotCloseError, DomainError } from "@pocketly/domain/errors";
+import { BankProviderError } from "../bank/provider";
 
 export type ApiErrorBody = {
   code: string;
@@ -43,6 +44,12 @@ export class ErrorsFilter implements ExceptionFilter {
             ? 429
             : 400;
       return [status, { code: error.code }];
+    }
+    if (error instanceof BankProviderError) {
+      // Solo il codice: il messaggio non contiene segreti, ma non serve al client.
+      this.logger.warn(`banca: ${error.message}`);
+      const code = `bank_${error.code}`;
+      return [error.code === "rate_limited" ? 429 : HttpStatus.BAD_GATEWAY, { code }];
     }
     if (error instanceof AuthorizationError) return [HttpStatus.FORBIDDEN, { code: "unauthorized" }];
     if (error instanceof CannotCloseError) {

@@ -1,7 +1,7 @@
 /**
  * Movimenti: lettura con filtri, categorizzazione, abbinamento dei giroconti.
  */
-import { and, asc, desc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@api/db";
 import {
   accounts,
@@ -60,7 +60,19 @@ export async function listTransactions(
     conditions.push(gte(transactions.bookedDate, start));
     conditions.push(lte(transactions.bookedDate, endOfMonth(start)));
   }
-  if (filter.accountId) conditions.push(eq(transactions.accountId, filter.accountId));
+  // Un conto comprende i suoi Pocket: i movimenti di Revolut stanno anche
+  // sui Pocket collegati alla banca.
+  if (filter.accountId) {
+    conditions.push(
+      or(
+        eq(transactions.accountId, filter.accountId),
+        inArray(
+          transactions.accountId,
+          db.select({ id: accounts.id }).from(accounts).where(eq(accounts.parentId, filter.accountId)),
+        ),
+      )!,
+    );
+  }
   if (filter.envelopeId) conditions.push(eq(transactions.envelopeId, filter.envelopeId));
   if (filter.categoryId) conditions.push(eq(transactions.categoryId, filter.categoryId));
   if (filter.uncategorized) conditions.push(isNull(transactions.categoryId));

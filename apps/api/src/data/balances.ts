@@ -32,7 +32,12 @@ export async function saveBalances(
   householdId: string,
   date: string,
   updates: BalanceUpdate[],
-  options: { userId: string; baseCurrency: string; source?: "manual" | "csv" | "bank" },
+  options: {
+    /** Chi scrive; null per il sync bancario automatico. */
+    userId: string | null;
+    baseCurrency: string;
+    source?: "manual" | "csv" | "bank";
+  },
 ): Promise<SaveBalancesResult> {
   if (updates.length === 0) return { saved: 0, skipped: [] };
 

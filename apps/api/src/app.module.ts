@@ -18,6 +18,7 @@ import { TemplatesModule } from "./modules/templates/templates.module";
 import { OnboardingModule } from "./modules/onboarding/onboarding.module";
 import { NotionModule } from "./modules/notion/notion.module";
 import { ExportModule } from "./modules/export/export.module";
+import { BankModule } from "./modules/bank/bank.module";
 
 @Module({
   imports: [
@@ -32,6 +33,7 @@ import { ExportModule } from "./modules/export/export.module";
     OnboardingModule,
     NotionModule,
     ExportModule,
+    BankModule,
   ],
   controllers: [
     HealthController,

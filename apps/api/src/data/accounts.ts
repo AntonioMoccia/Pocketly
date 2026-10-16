@@ -8,7 +8,7 @@
  */
 import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { db } from "@api/db";
-import { accounts, balanceSnapshots, institutions, users } from "@api/db/schema";
+import { accounts, balanceSnapshots, bankAccounts, bankConnections, institutions, users } from "@api/db/schema";
 import { isValidCurrency } from "@pocketly/domain/money";
 import { withPocketTotals, type AccountCategory, type AccountForTotals } from "@pocketly/domain/networth";
 import { today } from "@pocketly/domain/date";
@@ -25,6 +25,11 @@ export type AccountWithBalance = AccountForTotals & {
   note: string | null;
   balanceDate: string | null;
   balanceSource: string | null;
+  /**
+   * Pocket virtuale: il suo conto e collegato a una banca che non ha questo
+   * Pocket. Il saldo lo calcola il sync dai movimenti assegnati.
+   */
+  virtual: boolean;
 };
 
 /**
@@ -88,8 +93,27 @@ export async function listAccounts(
       ownerUserId: row.ownerUserId,
       ownerName: row.ownerName,
       note: row.note,
+      virtual: false,
     };
   });
+
+  // Conti che ricevono saldo e movimenti da una banca.
+  const linkRows = await db
+    .select({ accountId: bankAccounts.accountId })
+    .from(bankAccounts)
+    .innerJoin(bankConnections, eq(bankConnections.id, bankAccounts.connectionId))
+    .where(
+      and(
+        eq(bankAccounts.householdId, householdId),
+        inArray(bankConnections.status, ["active", "expired", "error"]),
+      ),
+    );
+  const linked = new Set(linkRows.flatMap((row) => (row.accountId ? [row.accountId] : [])));
+  for (const account of list) {
+    account.virtual = Boolean(
+      account.parentId && !account.isDefault && linked.has(account.parentId) && !linked.has(account.id),
+    );
+  }
   return withPocketTotals(list);
 }
 

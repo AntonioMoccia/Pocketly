@@ -10,7 +10,8 @@
  * Job:
  *  - tassi BCE, ogni giorno feriale (F1.13);
  *  - snapshot del patrimonio, il primo di ogni mese (F1.12);
- *  - abbinamento dei giroconti e spunta dei bonifici, ogni sei ore (F1.5.7).
+ *  - abbinamento dei giroconti e spunta dei bonifici, ogni sei ore (F1.5.7);
+ *  - sincronizzazione dei conti collegati in banca, ogni sei ore (F2.2).
  */
 import { PgBoss } from "pg-boss";
 import { db } from "@api/db";
@@ -18,11 +19,15 @@ import { households } from "@api/db/schema";
 import { hasAnyRate, refreshRates } from "@api/data/fx";
 import { saveNetWorthSnapshot } from "@api/data/networth";
 import { detectTransfers, settleTransferTodos } from "@api/data/transactions";
+import { markExpiredConnections, purgeStalePending, retryPendingRevocations } from "@api/data/bank";
+import { syncAllDue } from "@api/data/bank-sync";
+import { isBankEnabled } from "@api/bank";
 
 const QUEUES = {
   fx: "fx-rates",
   snapshot: "net-worth-snapshot",
   transfers: "match-transfers",
+  bankSync: "bank-sync",
 } as const;
 
 let started: Promise<void> | null = null;
@@ -78,10 +83,27 @@ async function start(): Promise<void> {
     console.log(`[jobs] ${matched} giroconti abbinati`);
   });
 
+  await boss.work(QUEUES.bankSync, async () => {
+    await purgeStalePending();
+    const expired = await markExpiredConnections();
+    if (!isBankEnabled()) return;
+    await retryPendingRevocations();
+    const reports = await syncAllDue();
+    const imported = reports
+      .flatMap((report) => report.accounts)
+      .reduce((total, account) => total + account.imported, 0);
+    console.log(
+      `[jobs] banche: ${reports.length} connessioni, ${imported} movimenti, ${expired} consensi scaduti`,
+    );
+  });
+
   // I tassi BCE escono intorno alle 16:00 CET nei giorni feriali.
   await boss.schedule(QUEUES.fx, "30 16 * * 1-5", undefined, { tz: timezone });
   await boss.schedule(QUEUES.snapshot, "5 1 1 * *", undefined, { tz: timezone });
   await boss.schedule(QUEUES.transfers, "0 */6 * * *", undefined, { tz: timezone });
+  // Quattro giri al giorno: il massimo che molte banche ammettono senza
+  // l'utente presente. Un quarto d'ora dopo i giroconti, per non sovrapporsi.
+  await boss.schedule(QUEUES.bankSync, "15 */6 * * *", undefined, { tz: timezone });
 
   // Al primo avvio i cambi servono subito: senza, un saldo in valuta diversa
   // resterebbe fuori dai totali fino al giorno dopo.
@@ -95,5 +117,5 @@ async function start(): Promise<void> {
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
 
-  console.log("[jobs] tassi, snapshot e giroconti pianificati.");
+  console.log("[jobs] tassi, snapshot, giroconti e sync bancario pianificati.");
 }

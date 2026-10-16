@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=../../.env --experimental-strip-types src/db/migrate.mts",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "reset-password": "node --env-file-if-exists=../../.env scripts/reset-password.mjs",
+    "test": "vitest run"
   },
   "engines": {
     "node": ">=22"
@@ -24,7 +26,8 @@
     "@types/node": "^24.10.1",
     "drizzle-kit": "0.31.11",
     "tsup": "8.5.1",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vitest": "^5.0.4"
   },
   "dependencies": {
     "@better-auth/passkey": "^1.7.7",

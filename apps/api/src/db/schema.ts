@@ -813,6 +813,97 @@ export const monthCloses = pgTable(
   (t) => [uniqueIndex("month_closes_unique").on(t.householdId, t.month)],
 );
 
+// ---------------------------------------------------------------------------
+// Collegamento bancario in sola lettura (fase 2)
+// ---------------------------------------------------------------------------
+
+export const bankConnectionStatus = pgEnum("bank_connection_status", [
+  "pending",
+  "active",
+  "expired",
+  "revoked",
+  "error",
+]);
+
+/**
+ * Un consenso dato a una banca. Finche e `pending` la riga e la richiesta di
+ * autorizzazione in corso: lo state (solo l'hash) protegge il ritorno dalla
+ * banca. Il rinnovo crea una connessione nuova e chiude la vecchia.
+ */
+export const bankConnections = pgTable(
+  "bank_connections",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    householdId: uuid()
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    provider: text().notNull().default("enablebanking"),
+    aspspName: text().notNull(),
+    aspspCountry: char({ length: 2 }).notNull(),
+    status: bankConnectionStatus().notNull().default("pending"),
+    /** Id della sessione del provider, cifrato: con lui si leggono i conti. */
+    sessionRefEnc: text(),
+    /** sha256 dello state; azzerato quando la banca risponde. */
+    stateHash: text(),
+    stateExpiresAt: timestamp({ withTimezone: true }),
+    /** Header PSU richiesti dalla banca, per le letture a utente presente. */
+    psuHeaders: jsonb().$type<string[]>().notNull().default([]),
+    /** Connessione che questa sostituisce, per il rinnovo del consenso. */
+    replacesConnectionId: uuid(),
+    consentValidUntil: timestamp({ withTimezone: true }),
+    lastSyncAt: timestamp({ withTimezone: true }),
+    /** Inizio dell'ultimo sync: fa da blocco contro sync paralleli o a raffica. */
+    syncStartedAt: timestamp({ withTimezone: true }),
+    /** Dopo un limite della banca (429) si riprova solo da qui in poi. */
+    nextSyncAfter: timestamp({ withTimezone: true }),
+    /** Codice breve dell'ultimo errore: mai token o risposte della banca. */
+    lastError: text(),
+    createdBy: text().references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("bank_connections_household_idx").on(t.householdId),
+    uniqueIndex("bank_connections_state_unique")
+      .on(t.stateHash)
+      .where(sql`${t.stateHash} is not null`),
+  ],
+);
+
+/** Un conto trovato dalla banca, collegato (o no) a un conto di Pocketly. */
+export const bankAccounts = pgTable(
+  "bank_accounts",
+  {
+    id: uuid().primaryKey().defaultRandom(),
+    householdId: uuid()
+      .notNull()
+      .references(() => households.id, { onDelete: "cascade" }),
+    connectionId: uuid()
+      .notNull()
+      .references(() => bankConnections.id, { onDelete: "cascade" }),
+    providerAccountUid: text().notNull(),
+    identificationHash: text(),
+    /** Solo le ultime cifre: l'IBAN completo non serve e non si salva. */
+    ibanMasked: text(),
+    name: text(),
+    currency: char({ length: 3 }).notNull(),
+    /** Conto principale di Pocketly su cui arrivano saldi e movimenti. */
+    accountId: uuid().references(() => accounts.id, { onDelete: "set null" }),
+    lastSyncedAt: timestamp({ withTimezone: true }),
+    /** Data dell'ultimo movimento letto: il sync successivo riparte da qui. */
+    lastTransactionDate: date({ mode: "string" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("bank_accounts_uid_unique").on(t.connectionId, t.providerAccountUid),
+    index("bank_accounts_household_idx").on(t.householdId),
+    // Un conto di Pocketly riceve una sola fonte bancaria: due conti della
+    // banca sullo stesso conto importerebbero ogni movimento due volte.
+    uniqueIndex("bank_accounts_account_unique")
+      .on(t.accountId)
+      .where(sql`${t.accountId} is not null`),
+  ],
+);
+
 export type User = typeof users.$inferSelect;
 export type Household = typeof households.$inferSelect;
 export type HouseholdMember = typeof householdMembers.$inferSelect;
@@ -834,3 +925,5 @@ export type Transaction = typeof transactions.$inferSelect;
 export type Rule = typeof rules.$inferSelect;
 export type ImportProfile = typeof importProfiles.$inferSelect;
 export type ImportBatch = typeof importBatches.$inferSelect;
+export type BankConnection = typeof bankConnections.$inferSelect;
+export type BankAccount = typeof bankAccounts.$inferSelect;

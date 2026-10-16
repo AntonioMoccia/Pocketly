@@ -40,7 +40,15 @@ services:
       TZ: ${TZ:-Europe/Rome}
       API_CORS_ORIGINS: ${API_CORS_ORIGINS:-}
       API_TRUSTED_PROXIES: ${API_TRUSTED_PROXIES:-loopback, uniquelocal}
+      # Collegamento bancario (facoltativo): senza, la funzione resta spenta.
+      ENABLE_BANKING_APP_ID: ${ENABLE_BANKING_APP_ID:-}
+      ENABLE_BANKING_PRIVATE_KEY: ${ENABLE_BANKING_PRIVATE_KEY:-}
+      ENABLE_BANKING_REDIRECT_URL: ${ENABLE_BANKING_REDIRECT_URL:-}
       NODE_ENV: production
+    volumes:
+      # Chiave privata di Enable Banking: mettila in ./secrets/enablebanking.pem
+      # e imposta ENABLE_BANKING_PRIVATE_KEY=/run/secrets/enablebanking.pem
+      - ./secrets:/run/secrets:ro
     ports:
       - "${API_PORT:-4000}:4000"
 

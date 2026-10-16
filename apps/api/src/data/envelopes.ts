@@ -48,7 +48,7 @@ function emptyTotals(): Totals {
  * Somme per busta in un intervallo di date. `from` escluso significa "da
  * sempre", cosi la stessa funzione serve al mese corrente e al riporto.
  */
-async function totalsByEnvelope(
+export async function totalsByEnvelope(
   householdId: string,
   range: { from?: string; to: string },
 ): Promise<Map<string, Totals>> {

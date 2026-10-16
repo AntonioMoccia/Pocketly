@@ -11,3 +11,7 @@ playwright-report
 tsconfig.tsbuildinfo
 backups
 dist
+
+# Chiavi private (Enable Banking): mai nel repository
+/secrets/
+*.pem
