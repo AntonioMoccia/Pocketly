@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireContext } from "@/lib/session";
 import { listInvites, listMembers } from "@/data/household";
@@ -33,17 +34,31 @@ import { SecurityForm } from "./security-form";
 import { CloseMonthForm } from "./close-month-form";
 import { CategoriesManager } from "./categories-manager";
 import { RestoreForm } from "./restore-form";
+import { ConfirmButton } from "@/components/confirm-button";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Impostazioni" };
 
-export default async function SettingsPage() {
+const SECTIONS = ["budget", "data", "account", "advanced"] as const;
+type Section = (typeof SECTIONS)[number];
+
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ section?: string }>;
+}) {
+  // Impostazioni in quattro sezioni invece di nove schede una sotto l'altra.
+  const requested = (await searchParams).section;
+  const section: Section = (SECTIONS as readonly string[]).includes(requested ?? "")
+    ? (requested as Section)
+    : "budget";
   const context = await requireContext();
   const t = await getTranslations("settings");
+  const tCommon = await getTranslations("common");
   const { household, locale, role } = context;
   const month = startOfMonth(today());
 
-  const [members, invites, rules, categories, envelopes, rates, monthClosed, instance, sessions] =
+  const [members, invites, rules, categories, envelopes, rates, monthClosed, instance, sessions, security] =
     await Promise.all([
     listMembers(),
     role === "owner" ? listInvites() : Promise.resolve([]),
@@ -54,6 +69,8 @@ export default async function SettingsPage() {
     isMonthClosed(month),
     api.get<{ edition: "self" | "cloud"; signup: "invite" | "open" }>("/instance"),
     listSessions(),
+    // Lo stesso stato del secondo fattore che legge l'app.
+    api.get<{ twoFactorEnabled: boolean }>("/me/security"),
   ]);
 
   const categoryById = new Map(categories.map((category) => [category.id, category.name]));
@@ -63,281 +80,339 @@ export default async function SettingsPage() {
     <div className="space-y-5">
       <PageHeader title={t("title")} />
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{t("household")}</CardTitle>
-            <CardDescription>{t("householdDesc")}</CardDescription>
-          </div>
-        </CardHeader>
-        <CardBody>
-          <HouseholdForm
-            household={{
-              name: household.name,
-              baseCurrency: household.baseCurrency,
-              timezone: household.timezone,
-            }}
-          />
-        </CardBody>
-      </Card>
+      <nav className="flex flex-wrap gap-2" aria-label={t("title")}>
+        {SECTIONS.map((value) => (
+          <Link
+            key={value}
+            href={`/settings?section=${value}`}
+            aria-current={section === value ? "page" : undefined}
+            className={
+              section === value
+                ? "rounded-full border border-ink bg-ink px-4 py-2 text-sm font-semibold text-surface-1"
+                : "rounded-full border border-border bg-surface-1 px-4 py-2 text-sm font-semibold text-ink-secondary hover:text-ink"
+            }
+          >
+            {t(`sections.${value}`)}
+          </Link>
+        ))}
+      </nav>
 
-      <Card>
-        <CardHeader>
+      {section === "budget" ? (
+        <Card className="flex flex-wrap items-center justify-between gap-3 p-5">
           <div>
-            <CardTitle>{t("members")}</CardTitle>
-            <CardDescription>{t("membersDesc")}</CardDescription>
+            <p className="font-semibold text-ink">{t("templatesLink")}</p>
+            <p className="text-sm text-ink-muted">{t("templatesLinkDesc")}</p>
           </div>
-        </CardHeader>
-        <CardBody className="space-y-4">
-          <ul className="divide-y divide-border">
-            {members.map((member) => (
-              <li key={member.id} className="flex items-center justify-between gap-3 py-3">
-                <div className="min-w-0">
-                  <p className="truncate font-semibold text-ink">{member.name}</p>
-                  <p className="truncate text-xs text-ink-muted">{member.email}</p>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <Badge tone={member.role === "owner" ? "accent" : "neutral"}>
-                    {t(`roles.${member.role}`)}
-                  </Badge>
-                  {role === "owner" && member.userId !== context.user.id ? (
-                    <form action={removeMemberAction}>
-                      <input type="hidden" name="memberId" value={member.id} />
-                      <Button type="submit" variant="ghost" size="sm" className="text-critical">
-                        {t("removeMember")}
-                      </Button>
-                    </form>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <LinkButton href="/templates" variant="secondary" size="sm">
+            {t("open")}
+          </LinkButton>
+        </Card>
+      ) : null}
 
-          {role === "owner" ? (
-            <>
-              <InviteForm />
-              {invites.length > 0 ? (
-                <div>
-                  <h3 className="text-sm font-semibold text-ink-secondary">{t("invitePending")}</h3>
-                  <ul className="mt-2 space-y-2">
-                    {invites.map((invite) => (
-                      <li
-                        key={invite.id}
-                        className="flex items-center justify-between gap-3 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm"
-                      >
-                        <span className="min-w-0 truncate">
-                          {invite.email ?? t(`roles.${invite.role}`)} ·{" "}
-                          {t("expiresOn", {
-                            date: formatDate(invite.expiresAt.toISOString().slice(0, 10), locale),
-                          })}
-                        </span>
-                        <form action={revokeInviteAction}>
-                          <input type="hidden" name="inviteId" value={invite.id} />
-                          <Button type="submit" variant="ghost" size="sm">
-                            {t("inviteRevoke")}
-                          </Button>
-                        </form>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </>
-          ) : null}
-        </CardBody>
-      </Card>
+      {section === "account" ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>{t("household")}</CardTitle>
+              <CardDescription>{t("householdDesc")}</CardDescription>
+            </div>
+          </CardHeader>
+          <CardBody>
+            <HouseholdForm
+              household={{
+                name: household.name,
+                baseCurrency: household.baseCurrency,
+                timezone: household.timezone,
+              }}
+              readOnly={role === "viewer"}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{t("month")}</CardTitle>
-            <CardDescription>{t("monthDesc")}</CardDescription>
-          </div>
-        </CardHeader>
-        <CardBody>
-          <CloseMonthForm month={month} closed={monthClosed} />
-        </CardBody>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{t("categories")}</CardTitle>
-            <CardDescription>{t("categoriesDesc")}</CardDescription>
-          </div>
-        </CardHeader>
-        <CardBody>
-          <CategoriesManager
-            categories={categories}
-            envelopes={envelopes.map((envelope) => ({
-              id: envelope.id,
-              name: envelope.name,
-              mainAccountName: envelope.mainAccountName,
-              color: envelope.color,
-            }))}
-            readOnly={role === "viewer"}
-          />
-        </CardBody>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{t("rules")}</CardTitle>
-            <CardDescription>{t("rulesDesc")}</CardDescription>
-          </div>
-        </CardHeader>
-        <CardBody>
-          {rules.length === 0 ? (
-            <p className="text-sm text-ink-muted">{t("rulesEmpty")}</p>
-          ) : (
+      {section === "account" ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>{t("members")}</CardTitle>
+              <CardDescription>{t("membersDesc")}</CardDescription>
+            </div>
+          </CardHeader>
+          <CardBody className="space-y-4">
             <ul className="divide-y divide-border">
-              {rules.map((rule) => (
-                <li key={rule.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                  <span className="min-w-0">
-                    <span className="block truncate text-ink">
-                      {t(`ruleFields.${rule.field}`)} {t(`ruleOperators.${rule.operator}`)}{" "}
-                      <strong>{rule.value}</strong>
-                    </span>
-                    <span className="block truncate text-xs text-ink-muted">
-                      → {rule.categoryId ? categoryById.get(rule.categoryId) : "—"}
-                      {rule.envelopeId ? ` · ${envelopeById.get(rule.envelopeId) ?? ""}` : ""}
-                    </span>
-                  </span>
-                  <form action={deleteRuleAction}>
-                    <input type="hidden" name="ruleId" value={rule.id} />
-                    <Button type="submit" variant="ghost" size="sm" className="text-critical">
-                      {t("deleteRule")}
-                    </Button>
-                  </form>
+              {members.map((member) => (
+                <li key={member.id} className="flex items-center justify-between gap-3 py-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold text-ink">{member.name}</p>
+                    <p className="truncate text-xs text-ink-muted">{member.email}</p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge tone={member.role === "owner" ? "accent" : "neutral"}>
+                      {t(`roles.${member.role}`)}
+                    </Badge>
+                    {role === "owner" && member.userId !== context.user.id ? (
+                      <ConfirmButton
+                        action={removeMemberAction}
+                        label={t("removeMember")}
+                        question={t("removeMemberQuestion")}
+                        confirmLabel={t("removeMember")}
+                        cancelLabel={tCommon("cancel")}
+                      >
+                        <input type="hidden" name="memberId" value={member.id} />
+                      </ConfirmButton>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>
-          )}
-        </CardBody>
-      </Card>
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{t("security")}</CardTitle>
-            <CardDescription>{t("securityDesc")}</CardDescription>
-          </div>
-        </CardHeader>
-        <CardBody>
-          <SecurityForm />
-        </CardBody>
-      </Card>
+            {role === "owner" ? (
+              <>
+                <InviteForm />
+                {invites.length > 0 ? (
+                  <div>
+                    <h3 className="text-sm font-semibold text-ink-secondary">{t("invitePending")}</h3>
+                    <ul className="mt-2 space-y-2">
+                      {invites.map((invite) => (
+                        <li
+                          key={invite.id}
+                          className="flex items-center justify-between gap-3 rounded-xl bg-surface-2 px-3.5 py-2.5 text-sm"
+                        >
+                          <span className="min-w-0 truncate">
+                            {invite.email ?? t(`roles.${invite.role}`)} ·{" "}
+                            {t("expiresOn", {
+                              date: formatDate(invite.expiresAt.toISOString().slice(0, 10), locale),
+                            })}
+                          </span>
+                          <ConfirmButton
+                            action={revokeInviteAction}
+                            label={t("inviteRevoke")}
+                            question={t("inviteRevokeQuestion")}
+                            confirmLabel={t("inviteRevoke")}
+                            cancelLabel={tCommon("cancel")}
+                          >
+                            <input type="hidden" name="inviteId" value={invite.id} />
+                          </ConfirmButton>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+          </CardBody>
+        </Card>
+      ) : null}
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{t("sessions")}</CardTitle>
-            <CardDescription>{t("sessionsDesc")}</CardDescription>
-          </div>
-        </CardHeader>
-        <CardBody>
-          <ul className="divide-y divide-border">
-            {sessions.map((session) => (
-              <li key={session.id} className="flex items-center justify-between gap-3 py-3 text-sm">
-                <span className="min-w-0">
-                  <span className="block truncate text-ink">
-                    {describeClient(session.userAgent)}
-                    {session.current ? (
-                      <Badge tone="good" className="ml-2">
-                        {t("sessionCurrent")}
-                      </Badge>
-                    ) : null}
+
+      {section === "budget" ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>{t("categories")}</CardTitle>
+              <CardDescription>{t("categoriesDesc")}</CardDescription>
+            </div>
+          </CardHeader>
+          <CardBody>
+            <CategoriesManager
+              categories={categories}
+              envelopes={envelopes.map((envelope) => ({
+                id: envelope.id,
+                name: envelope.name,
+                mainAccountName: envelope.mainAccountName,
+                color: envelope.color,
+              }))}
+              readOnly={role === "viewer"}
+            />
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {section === "budget" ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>{t("rules")}</CardTitle>
+              <CardDescription>{t("rulesDesc")}</CardDescription>
+            </div>
+          </CardHeader>
+          <CardBody>
+            {rules.length === 0 ? (
+              <p className="text-sm text-ink-muted">{t("rulesEmpty")}</p>
+            ) : (
+              <ul className="divide-y divide-border">
+                {rules.map((rule) => (
+                  <li key={rule.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+                    <span className="min-w-0">
+                      <span className="block truncate text-ink">
+                        {t(`ruleFields.${rule.field}`)} {t(`ruleOperators.${rule.operator}`)}{" "}
+                        <strong>{rule.value}</strong>
+                      </span>
+                      <span className="block truncate text-xs text-ink-muted">
+                        → {rule.categoryId ? categoryById.get(rule.categoryId) : "—"}
+                        {rule.envelopeId ? ` · ${envelopeById.get(rule.envelopeId) ?? ""}` : ""}
+                      </span>
+                    </span>
+                    {role === "viewer" ? null : (
+                      <ConfirmButton
+                        action={deleteRuleAction}
+                        label={t("deleteRule")}
+                        question={t("deleteRuleQuestion")}
+                        confirmLabel={t("deleteRule")}
+                        cancelLabel={tCommon("cancel")}
+                        className="shrink-0 justify-end"
+                      >
+                        <input type="hidden" name="ruleId" value={rule.id} />
+                      </ConfirmButton>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {section === "account" ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>{t("security")}</CardTitle>
+              <CardDescription>{t("securityDesc")}</CardDescription>
+            </div>
+          </CardHeader>
+          <CardBody>
+            <SecurityForm twoFactorEnabled={security.twoFactorEnabled} />
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {section === "account" ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>{t("sessions")}</CardTitle>
+              <CardDescription>{t("sessionsDesc")}</CardDescription>
+            </div>
+          </CardHeader>
+          <CardBody>
+            <ul className="divide-y divide-border">
+              {sessions.map((session) => (
+                <li key={session.id} className="flex items-center justify-between gap-3 py-3 text-sm">
+                  <span className="min-w-0">
+                    <span className="block truncate text-ink">
+                      {describeClient(session.userAgent)}
+                      {session.current ? (
+                        <Badge tone="good" className="ml-2">
+                          {t("sessionCurrent")}
+                        </Badge>
+                      ) : null}
+                    </span>
+                    <span className="block truncate text-xs text-ink-muted">
+                      {t("sessionDetail", {
+                        ip: session.ipAddress ?? "—",
+                        date: formatDate(session.updatedAt.slice(0, 10), locale),
+                      })}
+                    </span>
                   </span>
-                  <span className="block truncate text-xs text-ink-muted">
-                    {t("sessionDetail", {
-                      ip: session.ipAddress ?? "—",
-                      date: formatDate(session.updatedAt.slice(0, 10), locale),
-                    })}
-                  </span>
-                </span>
-                {session.current ? null : (
-                  <form action={revokeSessionAction}>
-                    <input type="hidden" name="sessionId" value={session.id} />
-                    <Button type="submit" variant="ghost" size="sm" className="text-critical">
-                      {t("sessionRevoke")}
-                    </Button>
-                  </form>
-                )}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-3 text-xs text-ink-muted">{t("sessionsHelp")}</p>
-        </CardBody>
-      </Card>
+                  {session.current ? null : (
+                    <ConfirmButton
+                      action={revokeSessionAction}
+                      label={t("sessionRevoke")}
+                      question={t("sessionRevokeQuestion")}
+                      confirmLabel={t("sessionRevoke")}
+                      cancelLabel={tCommon("cancel")}
+                      className="shrink-0 justify-end"
+                    >
+                      <input type="hidden" name="sessionId" value={session.id} />
+                    </ConfirmButton>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-ink-muted">{t("sessionsHelp")}</p>
+          </CardBody>
+        </Card>
+      ) : null}
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{t("data")}</CardTitle>
-            <CardDescription>{t("dataDesc")}</CardDescription>
-          </div>
-        </CardHeader>
-        <CardBody className="space-y-3">
-          <div className="flex flex-wrap gap-2">
-            <LinkButton href="/api/export?format=json" variant="secondary" download>
-              {t("exportJson")}
-            </LinkButton>
-            <LinkButton href="/api/export?format=csv" variant="secondary" download>
-              {t("exportCsv")}
-            </LinkButton>
-            <LinkButton href="/transactions/import" variant="secondary">
-              {t("importCsv")}
-            </LinkButton>
-            <LinkButton href="/settings/import-notion" variant="secondary">
-              {t("importNotion")}
-            </LinkButton>
-          </div>
-          <p className="text-xs text-ink-muted">{t("exportHelp")}</p>
-          <p className="text-xs text-ink-muted">{t("backupHelp")}</p>
-          {role === "owner" ? <RestoreForm /> : null}
-        </CardBody>
-      </Card>
+      {section === "data" ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>{t("data")}</CardTitle>
+              <CardDescription>{t("dataDesc")}</CardDescription>
+            </div>
+          </CardHeader>
+          <CardBody className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <LinkButton href="/api/export?format=json" variant="secondary" download>
+                {t("exportJson")}
+              </LinkButton>
+              <LinkButton href="/api/export?format=csv" variant="secondary" download>
+                {t("exportCsv")}
+              </LinkButton>
+              {/* Come nell'app: il viewer esporta ma non importa. */}
+              {role === "viewer" ? null : (
+                <>
+                  <LinkButton href="/transactions/import" variant="secondary">
+                    {t("importCsv")}
+                  </LinkButton>
+                  <LinkButton href="/settings/import-notion" variant="secondary">
+                    {t("importNotion")}
+                  </LinkButton>
+                </>
+              )}
+            </div>
+            <p className="text-xs text-ink-muted">{t("exportHelp")}</p>
+            <p className="text-xs text-ink-muted">{t("backupHelp")}</p>
+            {role === "owner" ? <RestoreForm /> : null}
+          </CardBody>
+        </Card>
+      ) : null}
 
-      <Card>
-        <CardHeader>
-          <div>
-            <CardTitle>{t("instance")}</CardTitle>
-            <CardDescription>{t("instanceDesc")}</CardDescription>
-          </div>
-        </CardHeader>
-        <CardBody className="space-y-3">
-          <dl className="grid gap-2 text-sm sm:grid-cols-2">
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-secondary">{t("edition")}</dt>
-              <dd className="font-semibold text-ink">{t(`editions.${instance.edition}`)}</dd>
+      {section === "advanced" ? (
+        <Card>
+          <CardHeader>
+            <div>
+              <CardTitle>{t("instance")}</CardTitle>
+              <CardDescription>{t("instanceDesc")}</CardDescription>
             </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-secondary">{t("signupMode")}</dt>
-              <dd className="font-semibold text-ink">{t(`signupModes.${instance.signup}`)}</dd>
-            </div>
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-secondary">{t("fxRates")}</dt>
-              <dd className="font-semibold text-ink">
-                {rates.date ? formatDate(rates.date, locale) : t("jobsNever")}
-              </dd>
-            </div>
-          </dl>
+          </CardHeader>
+          <CardBody className="space-y-3">
+            <dl className="grid gap-2 text-sm sm:grid-cols-2">
+              <div className="flex justify-between gap-3">
+                <dt className="text-ink-secondary">{t("edition")}</dt>
+                <dd className="font-semibold text-ink">{t(`editions.${instance.edition}`)}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-ink-secondary">{t("signupMode")}</dt>
+                <dd className="font-semibold text-ink">{t(`signupModes.${instance.signup}`)}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-ink-secondary">{t("fxRates")}</dt>
+                <dd className="font-semibold text-ink">
+                  {rates.date ? formatDate(rates.date, locale) : t("jobsNever")}
+                </dd>
+              </div>
+            </dl>
 
-          <div className="flex flex-wrap gap-2">
-            <form action={refreshRatesAction}>
-              <Button type="submit" variant="outline" size="sm">
-                {t("refreshRates")}
-              </Button>
-            </form>
-            <form action={snapshotNowAction}>
-              <Button type="submit" variant="outline" size="sm">
-                {t("snapshotNow")}
-              </Button>
-            </form>
-          </div>
-        </CardBody>
-      </Card>
+            {role === "viewer" ? null : (
+              <div className="flex flex-wrap gap-2">
+                <form action={refreshRatesAction}>
+                  <Button type="submit" variant="outline" size="sm">
+                    {t("refreshRates")}
+                  </Button>
+                </form>
+                <form action={snapshotNowAction}>
+                  <Button type="submit" variant="outline" size="sm">
+                    {t("snapshotNow")}
+                  </Button>
+                </form>
+              </div>
+            )}
+          </CardBody>
+        </Card>
+      ) : null}
     </div>
   );
 }

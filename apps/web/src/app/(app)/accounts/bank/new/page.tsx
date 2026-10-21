@@ -10,7 +10,13 @@ export const dynamic = "force-dynamic";
 export const metadata = { title: "Collega banca" };
 
 /** Errori che possono arrivare dal ritorno della banca. */
-const KNOWN_ERRORS = ["denied", "bankStateInvalid", "bank_consent_expired", "bank_upstream"];
+const KNOWN_ERRORS = [
+  "denied",
+  "bankStateInvalid",
+  "bankNoAccounts",
+  "bank_consent_expired",
+  "bank_upstream",
+];
 
 export default async function NewBankConnectionPage({
   searchParams,

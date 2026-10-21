@@ -8,16 +8,20 @@ import { Button, Field, Input } from "@/components/ui";
 
 export function HouseholdForm({
   household,
+  readOnly = false,
 }: {
   household: { name: string; baseCurrency: string; timezone: string };
+  /** Il viewer vede i dati dell'household senza modificarli. Come nell'app. */
+  readOnly?: boolean;
 }) {
   const t = useTranslations("settings");
   const tCommon = useTranslations("common");
+  const tErrors = useTranslations("errors");
   const [state, action, pending] = useActionState(updateHouseholdAction, idleState);
 
   return (
     <form action={action} className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <fieldset disabled={readOnly} className="grid gap-4 sm:grid-cols-3">
         <Field label={tCommon("name")} htmlFor="household-name">
           <Input id="household-name" name="name" required defaultValue={household.name} maxLength={80} />
         </Field>
@@ -46,11 +50,12 @@ export function HouseholdForm({
             defaultValue={household.timezone}
           />
         </Field>
-      </div>
+      </fieldset>
 
       {state.status === "error" ? (
         <p className="text-sm font-medium text-critical" role="alert">
-          {tCommon("error")}
+          {/* Come nell'app: la valuta sbagliata ha il suo messaggio. */}
+          {state.messageKey === "errors.invalidCurrency" ? tErrors("invalidCurrency") : tCommon("error")}
         </p>
       ) : null}
       {state.status === "success" ? (
@@ -59,9 +64,11 @@ export function HouseholdForm({
         </p>
       ) : null}
 
-      <Button type="submit" disabled={pending}>
-        {pending ? tCommon("saving") : tCommon("save")}
-      </Button>
+      {readOnly ? null : (
+        <Button type="submit" disabled={pending}>
+          {pending ? tCommon("saving") : tCommon("save")}
+        </Button>
+      )}
     </form>
   );
 }

@@ -5,9 +5,9 @@
  * lasciare a meta e riprendere dal telefono. La regola che non si piega e
  * quella di chiusura: "da assegnare" a 0 e ogni riga spuntata.
  */
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { db } from "@api/db";
-import { allocations, incomeEvents, transactions } from "@api/db/schema";
+import { allocations, envelopes, households, incomeEvents, transactions } from "@api/db/schema";
 import {
   canClosePayday,
   computeAllocation,
@@ -17,6 +17,9 @@ import {
 import { isValidCurrency } from "@pocketly/domain/money";
 import { CannotCloseError, DomainError } from "@pocketly/domain/errors";
 import type { IncomeKind } from "@pocketly/domain/income";
+import { reconcileAllocations } from "@pocketly/domain/reconcile";
+import { listAccounts } from "./accounts";
+import { saveNetWorthSnapshot } from "./networth";
 import { templateLines } from "./templates";
 
 export type IncomeInput = {
@@ -397,4 +400,122 @@ export async function deleteIncome(householdId: string, incomeId: string): Promi
     .where(and(eq(incomeEvents.id, incomeId), eq(incomeEvents.householdId, householdId)))
     .returning({ id: incomeEvents.id });
   if (result.length === 0) throw new DomainError("notFound");
+}
+
+/**
+ * Spunta da sola le righe delle ripartizioni aperte (F2.8): quelle che
+ * restano sullo stesso conto dell'entrata subito, le altre quando la banca
+ * mostra l'accredito. Con `close`, chiude le ripartizioni ormai complete e
+ * salva lo snapshot del patrimonio, come la chiusura a mano.
+ */
+export async function reconcileOpenIncomes(
+  householdId: string,
+  options: { close?: boolean; incomeId?: string } = { close: true },
+): Promise<{ ticked: number; closed: number }> {
+  const open = await db
+    .select({ id: incomeEvents.id, date: incomeEvents.date, accountId: incomeEvents.accountId })
+    .from(incomeEvents)
+    .where(
+      and(
+        eq(incomeEvents.householdId, householdId),
+        isNull(incomeEvents.closedAt),
+        ...(options.incomeId ? [eq(incomeEvents.id, options.incomeId)] : []),
+      ),
+    );
+  if (open.length === 0) return { ticked: 0, closed: 0 };
+
+  const accountRows = await listAccounts(householdId, { includeArchived: true });
+  const accounts = accountRows.map((account) => ({
+    id: account.id,
+    parentId: account.parentId,
+    isDefault: account.isDefault,
+    virtual: account.virtual,
+  }));
+
+  const pending = await db
+    .select({
+      id: allocations.id,
+      incomeEventId: allocations.incomeEventId,
+      planned: allocations.planned,
+      accountId: envelopes.accountId,
+    })
+    .from(allocations)
+    .innerJoin(envelopes, eq(envelopes.id, allocations.envelopeId))
+    .where(
+      and(
+        inArray(
+          allocations.incomeEventId,
+          open.map((income) => income.id),
+        ),
+        eq(allocations.done, false),
+      ),
+    );
+
+  // Accrediti candidati, e quelli gia usati da un'altra riga.
+  const earliest = open.reduce((min, income) => (income.date < min ? income.date : min), open[0]!.date);
+  const credits = await db
+    .select({
+      id: transactions.id,
+      accountId: transactions.accountId,
+      amountCents: transactions.amount,
+      date: transactions.bookedDate,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.householdId, householdId),
+        gte(transactions.bookedDate, earliest),
+        sql`${transactions.amount} > 0`,
+        eq(transactions.ignored, false),
+      ),
+    );
+  const usedRows = await db
+    .select({ transactionId: allocations.transactionId })
+    .from(allocations)
+    .where(and(eq(allocations.householdId, householdId), isNotNull(allocations.transactionId)));
+  const used = new Set(usedRows.flatMap((row) => (row.transactionId ? [row.transactionId] : [])));
+
+  let ticked = 0;
+  const touched = new Set<string>();
+  for (const income of open) {
+    const results = reconcileAllocations({
+      income: { accountId: income.accountId, date: income.date },
+      accounts,
+      lines: pending
+        .filter((line) => line.incomeEventId === income.id)
+        .map((line) => ({ id: line.id, accountId: line.accountId, plannedCents: line.planned })),
+      credits,
+      usedTransactionIds: used,
+    });
+    for (const result of results) {
+      const credit = result.transactionId ? credits.find((row) => row.id === result.transactionId) : null;
+      await db
+        .update(allocations)
+        .set({
+          done: true,
+          doneAt: new Date(),
+          ...(credit ? { transactionId: credit.id, actual: credit.amountCents } : {}),
+        })
+        .where(eq(allocations.id, result.allocationId));
+      if (credit) used.add(credit.id);
+      ticked += 1;
+      touched.add(income.id);
+    }
+  }
+
+  let closed = 0;
+  if (options.close !== false) {
+    const [household] = await db
+      .select({ baseCurrency: households.baseCurrency })
+      .from(households)
+      .where(eq(households.id, householdId));
+    for (const income of open) {
+      const payday = await getPayday(householdId, income.id);
+      if (!payday || payday.closedAt || !payday.canClose || payday.allocations.length === 0) continue;
+      await closePayday(householdId, income.id);
+      closed += 1;
+    }
+    if (closed > 0) await saveNetWorthSnapshot(householdId, household?.baseCurrency.trim() ?? "EUR");
+  }
+  return { ticked, closed };
 }

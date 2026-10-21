@@ -22,7 +22,9 @@ export async function categorizeAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  return runAction(async () => {
+  // Nella coda guidata si passa al prossimo, o si torna a casa a coda finita.
+  const next = String(formData.get("next") ?? "");
+  const result = await runAction(async () => {
     await requireWritableContext();
     const transactionId = String(formData.get("transactionId") ?? "");
     if (!transactionId) return fail("errors.notFound");
@@ -42,6 +44,9 @@ export async function categorizeAction(
     refresh(transactionId);
     return ok();
   });
+  if (result.status === "success" && next === "__done__") redirect("/?done=categorize");
+  if (result.status === "success" && /^[0-9a-f-]{36}$/i.test(next)) redirect(`/transactions/${next}`);
+  return result;
 }
 
 export async function ignoreTransactionAction(formData: FormData): Promise<void> {

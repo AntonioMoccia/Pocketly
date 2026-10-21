@@ -26,7 +26,11 @@ import { AccountForm } from "../account-form";
 import { AccountBankLink } from "./bank-link";
 import { listTransactions } from "@/data/transactions";
 import { cn, pocketDot } from "@/components/ui";
+import { coverageFor, listEnvelopes } from "@/data/envelopes";
+import { EnvelopeBar } from "@/components/charts";
+import { CoverPanel } from "../../envelopes/[id]/cover-panel";
 import { archiveAccountAction, deleteAccountAction } from "@/app/actions/accounts";
+import { ConfirmButton } from "@/components/confirm-button";
 
 export const dynamic = "force-dynamic";
 
@@ -42,11 +46,13 @@ export default async function AccountDetailPage({
   const tCommon = await getTranslations("common");
   const { id } = await params;
   const { bank: justConnected, connect } = await searchParams;
+  // Come nell'app: al viewer non si mostrano i comandi di scrittura.
+  const canWrite = context.role !== "viewer";
 
   const account = await getAccount(id);
   if (!account) notFound();
 
-  const [accounts, institutions, members, history, rates, movements] = await Promise.all([
+  const [accounts, institutions, members, history, rates, accountMovements, envelopes] = await Promise.all([
     listAccounts({ includeArchived: true }),
     listInstitutions(),
     listMembers(),
@@ -54,7 +60,31 @@ export default async function AccountDetailPage({
     ratesForDate(today()),
     // Ultimi movimenti del conto, Pocket compresi.
     listTransactions({ accountId: id, limit: 12 }),
+    listEnvelopes(),
   ]);
+
+  // Il budget del Pocket: la sua busta reale. Pocket e busta sono la stessa
+  // cosa vista da due lati, qui si mostrano insieme.
+  const budget = envelopes.find((envelope) => envelope.kind === "real" && envelope.accountId === id) ?? null;
+  const [budgetMovements, coverage] = await Promise.all([
+    budget ? listTransactions({ envelopeId: budget.id, limit: 12 }) : Promise.resolve([]),
+    budget?.overspent ? coverageFor(budget.id) : Promise.resolve(null),
+  ]);
+  // Solo quello assegnato o spostato nel mese: il riporto dei mesi prima non
+  // ha senso per un Pocket il cui saldo arriva dalla banca.
+  const assignedThisMonth = budget ? budget.assignedCents + budget.movedInCents - budget.movedOutCents : 0;
+
+  // Movimenti del conto piu le spese assegnate al Pocket ma pagate dal conto
+  // (i Pocket virtuali vivono di queste).
+  // Solo movimenti della stessa banca: il Pocket stesso o il suo conto
+  // principale (i Pocket virtuali). Una spesa pagata da un'altra banca e
+  // assegnata a questo Pocket resta fuori.
+  const family = new Set([id, account.parentId ?? id]);
+  const seenMovement = new Set<string>();
+  const movements = [...accountMovements, ...budgetMovements.filter((row) => family.has(row.accountId))]
+    .filter((row) => (seenMovement.has(row.id) ? false : (seenMovement.add(row.id), true)))
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 12);
 
   // Un conto principale non ha saldo suo: si vede il totale dei Pocket e la
   // loro lista. Lo storico dei saldi sta sul singolo Pocket.
@@ -118,6 +148,55 @@ export default async function AccountDetailPage({
           </p>
         </Card>
       </div>
+
+      {budget && !account.isDefault ? (
+        <Card className="p-5">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div>
+              <p className="text-sm text-ink-secondary">{t("budgetAssigned")}</p>
+              <p className="tabular mt-1 text-xl font-extrabold text-ink">
+                {formatMoney(assignedThisMonth, budget.accountCurrency, context.locale)}
+              </p>
+            </div>
+            <div>
+              <p className="text-sm text-ink-secondary">{t("budgetSpent")}</p>
+              <p className="tabular mt-1 text-xl font-extrabold text-ink">
+                {formatMoney(budget.spentCents, budget.accountCurrency, context.locale)}
+              </p>
+            </div>
+            <div>
+              <p className="text-sm text-ink-secondary">{t("budgetAvailable")}</p>
+              <p className={cn("tabular mt-1 text-xl font-extrabold", budget.overspent ? "text-critical" : "text-ink")}>
+                {formatMoney(budget.availableCents, budget.accountCurrency, context.locale)}
+              </p>
+            </div>
+          </div>
+          <EnvelopeBar className="mt-4" spent={budget.spentCents} assigned={Math.max(0, assignedThisMonth)} />
+          {budget.overspent ? (
+            <p className="mt-3 text-sm font-medium text-critical">{t("budgetOverspent")}</p>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {budget?.overspent && coverage && canWrite ? (
+        <CoverPanel
+          envelope={{
+            id: budget.id,
+            name: budget.name,
+            overspentByCents: budget.overspentByCents,
+            currency: budget.accountCurrency,
+          }}
+          options={coverage.options.map((option) => ({
+            envelopeId: option.envelopeId,
+            name: option.name,
+            availableCents: option.availableCents,
+            kind: option.kind,
+            needsTransfer: option.needsTransfer,
+            discouraged: option.discouraged,
+          }))}
+          locale={context.locale}
+        />
+      ) : null}
 
       <AccountBankLink
         account={{
@@ -204,9 +283,11 @@ export default async function AccountDetailPage({
         <Card>
           <CardHeader>
             <CardTitle>{t("pockets")}</CardTitle>
-            <LinkButton href={`/accounts/new?parent=${id}`} variant="secondary">
-              {t("newPocket")}
-            </LinkButton>
+            {canWrite ? (
+              <LinkButton href={`/accounts/new?parent=${id}`} variant="secondary">
+                {t("newPocket")}
+              </LinkButton>
+            ) : null}
           </CardHeader>
           <CardBody>
             <TableWrap>
@@ -278,32 +359,35 @@ export default async function AccountDetailPage({
         </Card>
       )}
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-bold text-ink">{t("edit")}</h2>
-        <AccountForm
-          account={{
-            id: account.id,
-            name: account.name,
-            type: account.type,
-            category: account.category,
-            currency: account.currency,
-            liquid: account.liquid,
-            parentId: account.parentId,
-            isDefault: account.isDefault,
-            institutionId: account.institutionId,
-            note: account.note,
-          }}
-          parents={accounts
-            .filter((row) => !row.parentId && row.id !== id)
-            .map((row) => ({ id: row.id, name: row.name, currency: row.currency }))}
-          institutions={institutions.map((row) => ({ id: row.id, name: row.name }))}
-          members={members.map((member) => ({ id: member.userId, name: member.name }))}
-          baseCurrency={context.household.baseCurrency}
-          onDone="/accounts"
-        />
-      </section>
+      {canWrite ? (
+        <section className="space-y-3">
+          <h2 className="text-lg font-bold text-ink">{t("edit")}</h2>
+          <AccountForm
+            account={{
+              id: account.id,
+              name: account.name,
+              type: account.type,
+              category: account.category,
+              currency: account.currency,
+              liquid: account.liquid,
+              parentId: account.parentId,
+              isDefault: account.isDefault,
+              institutionId: account.institutionId,
+              ownerUserId: account.ownerUserId,
+              note: account.note,
+            }}
+            parents={accounts
+              .filter((row) => !row.parentId && row.id !== id)
+              .map((row) => ({ id: row.id, name: row.name, currency: row.currency }))}
+            institutions={institutions.map((row) => ({ id: row.id, name: row.name }))}
+            members={members.map((member) => ({ id: member.userId, name: member.name }))}
+            baseCurrency={context.household.baseCurrency}
+            onDone="/accounts"
+          />
+        </section>
+      ) : null}
 
-      {account.isDefault ? null : (
+      {account.isDefault || !canWrite ? null : (
         <div className="flex flex-wrap gap-2">
           <form action={archiveAccountAction}>
             <input type="hidden" name="accountId" value={id} />
@@ -312,12 +396,15 @@ export default async function AccountDetailPage({
               {account.archived ? tCommon("restore") : tCommon("archive")}
             </Button>
           </form>
-          <form action={deleteAccountAction}>
+          <ConfirmButton
+            action={deleteAccountAction}
+            label={tCommon("delete")}
+            question={tCommon("deleteQuestion")}
+            confirmLabel={tCommon("delete")}
+            cancelLabel={tCommon("cancel")}
+          >
             <input type="hidden" name="accountId" value={id} />
-            <Button type="submit" variant="ghost" className="text-critical">
-              {tCommon("delete")}
-            </Button>
-          </form>
+          </ConfirmButton>
         </div>
       )}
       <p className="text-xs text-ink-muted">

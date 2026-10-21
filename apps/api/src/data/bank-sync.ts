@@ -15,6 +15,7 @@ import { addDays, today } from "@pocketly/domain/date";
 import { listAccounts } from "./accounts";
 import { saveBalances } from "./balances";
 import { totalsByEnvelope } from "./envelopes";
+import { reconcileOpenIncomes } from "./payday";
 import { applyRulesToPending, detectTransfers } from "./transactions";
 import { requireProvider } from "./bank";
 
@@ -190,6 +191,8 @@ function logSyncError(connectionId: string, error: unknown): void {
 async function afterImport(householdId: string): Promise<void> {
   await detectTransfers(householdId);
   await applyRulesToPending(householdId);
+  // I bonifici della ripartizione arrivati in banca si spuntano da soli.
+  await reconcileOpenIncomes(householdId);
 }
 
 async function syncBankAccount(
@@ -370,6 +373,9 @@ async function bankLinkedIds(accountIds: string[]): Promise<Set<string>> {
 }
 
 /** Giro del job: tutte le connessioni attive che non sono in attesa. */
+/** Intervallo minimo tra due aggiornamenti automatici della stessa banca. */
+const AUTO_SYNC_INTERVAL_MS = (6 * 60 - 15) * 60_000;
+
 export async function syncAllDue(provider?: BankProvider): Promise<SyncReport[]> {
   const due = await db
     .select({ id: bankConnections.id })
@@ -378,6 +384,13 @@ export async function syncAllDue(provider?: BankProvider): Promise<SyncReport[]>
       and(
         eq(bankConnections.status, "active"),
         or(isNull(bankConnections.nextSyncAfter), lte(bankConnections.nextSyncAfter, new Date())),
+        // Il job gira ogni ora per recuperare i turni persi (computer in
+        // stop), ma ogni banca si interroga al massimo ogni ~6 ore: le banche
+        // ammettono quattro accessi al giorno senza l'utente presente.
+        or(
+          isNull(bankConnections.lastSyncAt),
+          lte(bankConnections.lastSyncAt, new Date(Date.now() - AUTO_SYNC_INTERVAL_MS)),
+        ),
       ),
     );
   const reports: SyncReport[] = [];

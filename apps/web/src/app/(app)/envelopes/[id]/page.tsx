@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireContext } from "@/lib/session";
@@ -28,6 +28,9 @@ export default async function EnvelopePage({
 
   const envelope = await getEnvelope(id, month);
   if (!envelope) notFound();
+  // Pocket e busta sono la stessa cosa: la busta di un Pocket vive nella sua
+  // pagina. Restano qui solo le buste virtuali, che non hanno un conto.
+  if (envelope.kind === "real") redirect(`/accounts/${envelope.accountId}`);
 
   const [spending, coverage] = await Promise.all([
     envelopeTransactions(id, month),
@@ -135,23 +138,26 @@ export default async function EnvelopePage({
         </div>
 
         {envelope.overspent ? (
-          <CoverPanel
-            envelope={{
-              id: envelope.id,
-              name: envelope.name,
-              overspentByCents: envelope.overspentByCents,
-              currency,
-            }}
-            options={coverage.options.map((option) => ({
-              envelopeId: option.envelopeId,
-              name: option.name,
-              availableCents: option.availableCents,
-              kind: option.kind,
-              needsTransfer: option.needsTransfer,
-              discouraged: option.discouraged,
-            }))}
-            locale={context.locale}
-          />
+          // Come nell'app: il viewer non copre lo sforamento.
+          context.role === "viewer" ? null : (
+            <CoverPanel
+              envelope={{
+                id: envelope.id,
+                name: envelope.name,
+                overspentByCents: envelope.overspentByCents,
+                currency,
+              }}
+              options={coverage.options.map((option) => ({
+                envelopeId: option.envelopeId,
+                name: option.name,
+                availableCents: option.availableCents,
+                kind: option.kind,
+                needsTransfer: option.needsTransfer,
+                discouraged: option.discouraged,
+              }))}
+              locale={context.locale}
+            />
+          )
         ) : (
           <Card className="p-5">
             <h2 className="text-lg font-bold text-ink">{t("healthyTitle")}</h2>

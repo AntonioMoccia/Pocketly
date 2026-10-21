@@ -6,6 +6,7 @@
   "nav": {
     "overview": "Overview",
     "payday": "Split",
+    "budget": "Budget",
     "accounts": "Accounts and Pockets",
     "goals": "Goals and investments",
     "transactions": "Transactions",
@@ -27,6 +28,7 @@
     "cancel": "Cancel",
     "close": "Close",
     "delete": "Delete",
+    "deleteQuestion": "Delete it? This can't be undone.",
     "edit": "Edit",
     "add": "Add",
     "create": "Create",
@@ -89,7 +91,12 @@
     "inviteInvalid": "Invitation invalid or expired.",
     "passkeys": "Passkeys",
     "passkeysDesc": "Sign in with your fingerprint, face or a security key, without a password.",
-    "tooManyAttempts": "Too many attempts. Wait a few seconds and try again."
+    "tooManyAttempts": "Too many attempts. Wait a few seconds and try again.",
+    "twoFactorConfirmHint": "To finish turning it on, enter the 6-digit code your authenticator app is showing now.",
+    "twoFactorOn": "Two-step verification turned on.",
+    "twoFactorActive": "Two-step verification is on.",
+    "twoFactorDisable": "Turn off two-step verification",
+    "twoFactorOff": "Two-step verification turned off."
   },
   "onboarding": {
     "title": "Welcome to Pocketly",
@@ -167,7 +174,8 @@
     "coverNow": "Cover now",
     "transfersTodo": "{count, plural, =1 {One transfer to make} other {# transfers to make}}",
     "toCategorize": "{count, plural, =1 {One transaction to categorise} other {# transactions to categorise}}",
-    "missingRates": "Exchange rates missing for {currencies}: those accounts stay out of the totals."
+    "missingRates": "Exchange rates missing for {currencies}: those accounts stay out of the totals.",
+    "categorizeDone": "Queue done: every transaction is categorised."
   },
   "accounts": {
     "title": "Accounts and Pockets",
@@ -268,7 +276,11 @@
     "noMovements": "No transactions on this account yet: they come from the connected bank or a statement import.",
     "movementTransfer": "Transfer",
     "movementUncategorized": "To categorise",
-    "sourcePocketsVirtual": "virtual Pockets"
+    "sourcePocketsVirtual": "virtual Pockets",
+    "budgetAssigned": "Assigned this month",
+    "budgetSpent": "Spent",
+    "budgetAvailable": "Available",
+    "budgetOverspent": "You spent more than assigned: cover it from another Pocket below."
   },
   "balances": {
     "title": "Update balances",
@@ -578,6 +590,40 @@
     "leaveUncovered": "Or leave it uncovered: it stays flagged.",
     "back": "Back"
   },
+  "budget": {
+    "title": "Budget",
+    "description": "How much you assigned, spent and still have available in every Pocket, month by month.",
+    "previousMonth": "Previous month",
+    "nextMonth": "Next month",
+    "currentMonth": "This month",
+    "assigned": "Assigned this month",
+    "budgeted": "Planned",
+    "usedPercent": "{percent}% of the plan spent",
+    "income": "Income this month",
+    "unassigned": "Income to assign",
+    "unassignedDesc": "{amount} of this month's income has no destination yet.",
+    "overspentCount": "{count, plural, =1 {One Pocket overspent} other {# Pockets overspent}}",
+    "overspentTotal": "To cover: {amount}",
+    "overspentNames": "Overspent: {names}",
+    "allGood": "No overspent Pockets this month.",
+    "excludedCurrencies": "{count, plural, =1 {One Pocket in another currency is left out of the totals.} other {# Pockets in other currencies are left out of the totals.}}",
+    "virtualGroup": "Virtual Pockets",
+    "groupAvailable": "Available {amount}",
+    "carryOverLine": "Carry-over {amount}",
+    "cover": "Cover",
+    "moveTitle": "Move between Pockets",
+    "moveDesc": "Move available money from one Pocket to another. If they sit on different accounts I add the transfer to do.",
+    "moveFrom": "From",
+    "moveTo": "To",
+    "chooseTarget": "Choose a Pocket",
+    "moveAction": "Move {amount}",
+    "moved": "Money moved.",
+    "movedWithTransfer": "Money moved: I added the transfer to do.",
+    "noSources": "No Pocket has money available to move.",
+    "actionsCurrentMonth": "Covering and moving happen from the current month.",
+    "homeTitle": "{month} budget",
+    "seeBudget": "See budget"
+  },
   "import": {
     "title": "Import statement",
     "subtitle": "The same file imported twice does not create duplicates.",
@@ -662,8 +708,10 @@
     "inviteCopied": "Copied",
     "invitePending": "Pending invitations",
     "inviteRevoke": "Revoke",
+    "inviteRevokeQuestion": "Revoke the invite? The link will stop working.",
     "expiresOn": "expires {date}",
     "removeMember": "Remove",
+    "removeMemberQuestion": "Remove this person from the household? They'll lose access to the data.",
     "lastOwner": "At least one owner must remain.",
     "roles": {
       "owner": "Owner",
@@ -696,6 +744,7 @@
     "rulesDesc": "They come from the corrections you make on transactions.",
     "rulesEmpty": "No rules yet: categorise a transaction and I will suggest one.",
     "deleteRule": "Delete",
+    "deleteRuleQuestion": "Delete the rule? Transactions already categorized stay as they are.",
     "ruleFields": {
       "description": "Description",
       "counterparty": "Counterparty",
@@ -750,6 +799,7 @@
     "sessionCurrent": "This device",
     "sessionDetail": "IP {ip} · last used {date}",
     "sessionRevoke": "Sign out",
+    "sessionRevokeQuestion": "Sign out this device? It will need to sign in again.",
     "sessionsHelp": "Apps and scripts sign in with a token from the API (POST /api/v1/auth/token): they show up here and can be signed out the same way.",
     "restore": "Restore a backup",
     "restoreDesc": "Upload a JSON file exported from Pocketly. It replaces all of this household's data (accounts, Pockets, transactions, templates, goals); members and logins stay.",
@@ -761,7 +811,16 @@
     "restoreNoFile": "Choose a backup file.",
     "restoreConfirmMissing": "Tick the confirmation to continue.",
     "restoreInvalid": "This file is not a valid Pocketly JSON backup.",
-    "restoreTooLarge": "File too large: 30 MB max."
+    "restoreTooLarge": "File too large: 30 MB max.",
+    "sections": {
+      "budget": "Budget",
+      "data": "Data",
+      "account": "Account",
+      "advanced": "Advanced"
+    },
+    "templatesLink": "Split templates",
+    "templatesLinkDesc": "How to split salary, invoices and sales.",
+    "open": "Open"
   },
   "errors": {
     "notFound": "Not found",
@@ -822,6 +881,7 @@
     "callbackErrors": {
       "denied": "Consent cancelled or denied by the bank.",
       "bankStateInvalid": "The connection expired or did not start here: try again.",
+      "bankNoAccounts": "The bank gave consent but shared no accounts, so there is nothing to update. If your Enable Banking app is in restricted mode, first enable this bank's accounts in the Enable Banking Control Panel, then connect it again here.",
       "bank_consent_expired": "The bank did not confirm the consent: try again.",
       "bank_upstream": "The bank is not responding right now: try again shortly.",
       "generic": "Connection failed: try again."
@@ -899,5 +959,83 @@
     "linkPockets": "{count, plural, =1 {Match the Pocket} other {Match the # Pockets}}",
     "pocketsLinked": "{count, plural, =0 {No Pocket matched.} =1 {1 Pocket matched: press Refresh to read its balance.} other {# Pockets matched: press Refresh to read the balances.}}",
     "virtualPocketNote": "Virtual Pocket: the bank has a single account, so this Pocket's balance is calculated. It starts from the last balance typed by hand, rises with splits and moves, and drops with the spending assigned to it (by rules, categories or the “To categorise” queue)."
+  },
+  "todo": {
+    "title": "{count, plural, =1 {To do · 1} other {To do · #}}",
+    "allDone": "All set",
+    "allDoneDesc": "Nothing to do right now: balances and transactions update on their own.",
+    "consentExpired": "{bank}: consent expired",
+    "consentExpiring": "{bank}: consent expires in {days, plural, =1 {1 day} other {# days}}",
+    "renew": "Renew",
+    "income": "{amount} income to split",
+    "split": "Split",
+    "splitUnassigned": "Split in progress: {amount} to assign",
+    "splitPending": "{count, plural, =1 {1 transfer to make} other {# transfers to make}}",
+    "resume": "Resume",
+    "overspent": "{name} is short by {amount}",
+    "cover": "Cover",
+    "categorize": "{count, plural, =1 {1 transaction to categorise} other {# transactions to categorise}}",
+    "start": "Start",
+    "transfers": "{count, plural, =1 {1 transfer to do} other {# transfers to do}}",
+    "open": "Open",
+    "balances": "{count, plural, =1 {1 balance to update} other {# balances to update}}",
+    "update": "Update"
+  },
+  "mobile": {
+    "retry": "Retry",
+    "tabs": {
+      "more": "More"
+    },
+    "errors": {
+      "network": "The server is not responding. Check the address and that the phone is on the same network.",
+      "invalidCredentials": "Wrong email or password.",
+      "tooManyAttempts": "Too many attempts: wait a few minutes and try again.",
+      "invalidCode": "Invalid code.",
+      "forbidden": "You don't have permission for this.",
+      "generic": "Something went wrong. Try again."
+    },
+    "login": {
+      "title": "Connect your Pocketly",
+      "subtitle": "Enter your server address: its sign-in page will open, where you sign in and allow the app to use your account.",
+      "server": "Server address",
+      "serverHint": "The same one you open in the browser, for example 192.168.1.10:3000 or pocketly.mydomain.com.",
+      "missing": "Enter the server address.",
+      "continue": "Continue",
+      "howItWorks": "The app never sees your password: you sign in on the server's website, with passkeys or two-step verification too.",
+      "denied": "Access cancelled on the website.",
+      "notPocketly": "Pocketly is not answering at this address. Check address and port (usually :3000).",
+      "expired": "The connection expired: try again."
+    },
+    "setup": {
+      "title": "Finish setting up",
+      "description": "Your account has no household yet. Initial setup (household, accounts and template) happens on the website: then come back here.",
+      "openWeb": "Open the website",
+      "check": "Done, check again",
+      "signOut": "Sign out"
+    },
+    "more": {
+      "account": "Account",
+      "server": "Connected server",
+      "signOutQuestion": "Sign out of Pocketly on this phone? You'll need the server address to sign back in."
+    },
+    "settings": {
+      "openOnWeb": "Open on the website",
+      "chooseFile": "Choose file",
+      "copy": "Copy",
+      "passkeysWeb": "Passkeys are registered on the website, the only place where the browser can use them: your server's settings page opens, already signed in."
+    }
+  },
+  "connect": {
+    "title": "Connect the app",
+    "description": "“{device}” wants to access Pocketly as {email}.",
+    "canRead": "The app will see and change your data just like the website.",
+    "canRevoke": "You can disconnect it anytime from Settings → Connected devices.",
+    "approve": "Allow access",
+    "approving": "One moment…",
+    "deny": "Cancel",
+    "failed": "Access not granted: go back to the app and try again.",
+    "notYou": "Didn't start this yourself? Press Cancel.",
+    "invalidTitle": "Invalid request",
+    "invalidDesc": "This link doesn't come from the Pocketly app or is incomplete. Start again from the app."
   }
 }

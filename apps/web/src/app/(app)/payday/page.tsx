@@ -41,6 +41,8 @@ export default async function PaydayPage({
   const context = await requireContext();
   const t = await getTranslations("payday");
   const { household, locale } = context;
+  // Come nell'app: il viewer vede lo storico ma non avvia ripartizioni.
+  const canWrite = context.role !== "viewer";
   const query = await searchParams;
 
   const [open, incomes, templates, accounts, transaction] = await Promise.all([
@@ -123,29 +125,31 @@ export default async function PaydayPage({
         </Card>
       ) : null}
 
-      <div id="start">
-        <StartPaydayForm
-          // Cambiando origine il modulo riparte dai nuovi valori.
-          key={query.transaction ?? query.pocket ?? "new"}
-          today={today()}
-          baseCurrency={household.baseCurrency}
-          prefill={prefill}
-          templates={templates.map((template) => ({
-            id: template.id,
-            name: template.name,
-            isDefault: template.isDefault,
-            incomeKind: template.incomeKind,
-            lineCount: template.lineCount,
-          }))}
-          accounts={accounts.map((account) => ({
-            id: account.id,
-            name: account.name,
-            mainAccountName: mainName(account),
-          }))}
-        />
-      </div>
+      {canWrite ? (
+        <div id="start">
+          <StartPaydayForm
+            // Cambiando origine il modulo riparte dai nuovi valori.
+            key={query.transaction ?? query.pocket ?? "new"}
+            today={today()}
+            baseCurrency={household.baseCurrency}
+            prefill={prefill}
+            templates={templates.map((template) => ({
+              id: template.id,
+              name: template.name,
+              isDefault: template.isDefault,
+              incomeKind: template.incomeKind,
+              lineCount: template.lineCount,
+            }))}
+            accounts={accounts.map((account) => ({
+              id: account.id,
+              name: account.name,
+              mainAccountName: mainName(account),
+            }))}
+          />
+        </div>
+      ) : null}
 
-      {pockets.length > 0 ? (
+      {canWrite && pockets.length > 0 ? (
         <Card>
           <CardHeader>
             <div>

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   clampConsentValidUntil,
+  appBankState,
+  bankStateAppRedirect,
   consentStatus,
   mapBankTransactions,
   parseBankAmount,
@@ -177,5 +179,27 @@ describe("syncWindow", () => {
     expect(
       syncWindow({ lastSyncedDate: "2026-10-14", lastExistingDate: "2026-10-14", today: "2026-10-15" }),
     ).toEqual({ dateFrom: "2026-10-11", strategy: "default" });
+  });
+});
+
+describe("state del collegamento partito dall'app", () => {
+  const random = "r".repeat(43);
+
+  it("porta con se il rimando all'app e lo si rilegge", () => {
+    const state = appBankState("exp://192.168.2.127:8081/--/bank", random);
+    expect(state).toMatch(/^app\.[A-Za-z0-9_-]+\.r{43}$/);
+    expect(bankStateAppRedirect(state)).toBe("exp://192.168.2.127:8081/--/bank");
+    expect(bankStateAppRedirect(appBankState("pocketly://bank", random))).toBe("pocketly://bank");
+  });
+
+  it("uno state del sito non ha rimando", () => {
+    expect(bankStateAppRedirect(random)).toBeNull();
+  });
+
+  it("solo schemi dell'app: un indirizzo web non diventa un rimando", () => {
+    expect(() => appBankState("https://evil.example/steal", random)).toThrow();
+    const forged = `app.${btoa("https://evil.example/steal").replace(/=+$/, "")}.${random}`;
+    expect(bankStateAppRedirect(forged)).toBeNull();
+    expect(bankStateAppRedirect("app.%%%." + random)).toBeNull();
   });
 });

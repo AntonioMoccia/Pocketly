@@ -39,6 +39,8 @@ export default async function TransactionsPage({
   const context = await requireContext();
   const t = await getTranslations("transactions");
   const { locale } = context;
+  // Come nell'app: il viewer non importa e non spunta i giroconti.
+  const canWrite = context.role !== "viewer";
   const base = context.household.baseCurrency;
   const query = await searchParams;
 
@@ -143,7 +145,7 @@ export default async function TransactionsPage({
       <PageHeader
         eyebrow={t("eyebrow", { count: rows.length })}
         title={t("title")}
-        actions={<LinkButton href="/transactions/import">{t("import")}</LinkButton>}
+        actions={canWrite ? <LinkButton href="/transactions/import">{t("import")}</LinkButton> : undefined}
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -196,7 +198,7 @@ export default async function TransactionsPage({
             <EmptyState
               title={t("empty")}
               description={t("emptyDesc")}
-              action={<LinkButton href="/transactions/import">{t("import")}</LinkButton>}
+              action={canWrite ? <LinkButton href="/transactions/import">{t("import")}</LinkButton> : undefined}
             />
           ) : (
             // Su desktop scorre la card, non la pagina; su mobile scorre la pagina.
@@ -325,13 +327,15 @@ export default async function TransactionsPage({
                       <span className="tabular font-bold text-ink">
                         {formatMoney(todo.amount, todo.currency.trim(), locale, { compact: true })}
                       </span>
-                      <form action={settleTransferAction}>
-                        <input type="hidden" name="todoId" value={todo.id} />
-                        <input type="hidden" name="done" value="true" />
-                        <Button type="submit" variant="ghost" size="sm" aria-label={t("markTransferDone")}>
-                          ✓
-                        </Button>
-                      </form>
+                      {canWrite ? (
+                        <form action={settleTransferAction}>
+                          <input type="hidden" name="todoId" value={todo.id} />
+                          <input type="hidden" name="done" value="true" />
+                          <Button type="submit" variant="ghost" size="sm" aria-label={t("markTransferDone")}>
+                            ✓
+                          </Button>
+                        </form>
+                      ) : null}
                     </span>
                   </li>
                 ))}

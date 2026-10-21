@@ -29,11 +29,13 @@ const startSchema = z.object({
   country: countrySchema,
   replacesConnectionId: z.string().uuid().nullish(),
   language: z.enum(["it", "en"]).optional(),
+  appRedirect: z.string().trim().max(300).nullish(),
 });
 
 const callbackSchema = z.object({
   code: z.string().trim().min(1).max(2000),
-  state: z.string().trim().min(1).max(200),
+  // Partito dall'app, lo state porta anche il rimando (vedi appBankState).
+  state: z.string().trim().min(1).max(600),
 });
 
 const linkSchema = z.union([

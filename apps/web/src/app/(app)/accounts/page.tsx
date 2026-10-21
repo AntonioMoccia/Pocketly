@@ -22,6 +22,8 @@ export default async function AccountsPage() {
   const t = await getTranslations("accounts");
   const tBank = await getTranslations("bank");
   const { household, locale } = context;
+  // Come nell'app: il viewer vede tutto ma non trova i comandi di scrittura.
+  const canWrite = context.role !== "viewer";
   const now = today();
 
   const [accounts, rates, checks, connections] = await Promise.all([
@@ -132,14 +134,16 @@ export default async function AccountsPage() {
         eyebrow={t("summary", { institutions: groups.size, accounts: accounts.length })}
         title={t("title")}
         actions={
-          <>
-            <LinkButton href="/accounts/new" variant="secondary">
-              {t("new")}
-            </LinkButton>
-            <LinkButton href="/accounts/balances" className="lg:hidden">
-              {t("updateBalances")}
-            </LinkButton>
-          </>
+          canWrite ? (
+            <>
+              <LinkButton href="/accounts/new" variant="secondary">
+                {t("new")}
+              </LinkButton>
+              <LinkButton href="/accounts/balances" className="lg:hidden">
+                {t("updateBalances")}
+              </LinkButton>
+            </>
+          ) : undefined
         }
       />
 
@@ -193,9 +197,11 @@ export default async function AccountsPage() {
           tone="warning"
           title={t("staleTitle", { count: stale.length })}
           action={
-            <LinkButton href="/accounts/balances" variant="secondary" size="sm" className="lg:hidden">
-              {t("updateShort")}
-            </LinkButton>
+            canWrite ? (
+              <LinkButton href="/accounts/balances" variant="secondary" size="sm" className="lg:hidden">
+                {t("updateShort")}
+              </LinkButton>
+            ) : null
           }
         >
           {t("staleDesc", { days: STALE_DAYS })}
@@ -206,7 +212,7 @@ export default async function AccountsPage() {
         <EmptyState
           title={t("empty")}
           description={t("emptyDesc")}
-          action={<LinkButton href="/accounts/new">{t("new")}</LinkButton>}
+          action={canWrite ? <LinkButton href="/accounts/new">{t("new")}</LinkButton> : undefined}
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
@@ -291,14 +297,16 @@ export default async function AccountsPage() {
                                   </Link>
                                 </li>
                               ))}
-                              <li>
-                                <Link
-                                  href={`/accounts/new?parent=${root.id}`}
-                                  className="flex h-full items-center justify-center rounded-chip border border-dashed border-border-strong px-3.5 py-2.5 text-sm text-ink-muted hover:text-ink"
-                                >
-                                  + {t("pocket")}
-                                </Link>
-                              </li>
+                              {canWrite ? (
+                                <li>
+                                  <Link
+                                    href={`/accounts/new?parent=${root.id}`}
+                                    className="flex h-full items-center justify-center rounded-chip border border-dashed border-border-strong px-3.5 py-2.5 text-sm text-ink-muted hover:text-ink"
+                                  >
+                                    + {t("pocket")}
+                                  </Link>
+                                </li>
+                              ) : null}
                             </ul>
                           ) : null}
                         </li>
@@ -310,27 +318,29 @@ export default async function AccountsPage() {
             })}
           </div>
 
-          <div className="hidden lg:block">
-            <BalancesPanel
-              accounts={accounts
-                .filter((account) => !fromBank(account.id))
-                .map((account) => ({
-                  id: account.id,
-                  name: account.name,
-                  currency: account.currency,
-                  balanceCents: account.balanceCents,
-                  balanceDate: account.balanceDate,
-                  institutionName: account.institutionName,
-                  parentId: account.parentId,
-                  isDefault: account.isDefault,
-                  parentName: account.parentId ? (byAccount.get(account.parentId)?.name ?? null) : null,
-                }))}
-              locale={locale}
-              today={now}
-              onlyUnlinked={connectionOf.size > 0}
-              limit={5}
-            />
-          </div>
+          {canWrite ? (
+            <div className="hidden lg:block">
+              <BalancesPanel
+                accounts={accounts
+                  .filter((account) => !fromBank(account.id))
+                  .map((account) => ({
+                    id: account.id,
+                    name: account.name,
+                    currency: account.currency,
+                    balanceCents: account.balanceCents,
+                    balanceDate: account.balanceDate,
+                    institutionName: account.institutionName,
+                    parentId: account.parentId,
+                    isDefault: account.isDefault,
+                    parentName: account.parentId ? (byAccount.get(account.parentId)?.name ?? null) : null,
+                  }))}
+                locale={locale}
+                today={now}
+                onlyUnlinked={connectionOf.size > 0}
+                limit={5}
+              />
+            </div>
+          ) : null}
         </div>
       )}
     </div>

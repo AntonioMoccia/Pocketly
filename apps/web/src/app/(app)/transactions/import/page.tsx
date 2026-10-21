@@ -6,7 +6,7 @@ import { listImportBatches } from "@/data/import";
 import { undoImportAction } from "@/app/actions/transactions";
 import { ConfirmButton } from "@/components/confirm-button";
 import { formatDate } from "@pocketly/domain/date";
-import { Card, PageHeader } from "@/components/ui";
+import { Alert, Card, PageHeader } from "@/components/ui";
 import { ImportWizard } from "./import-wizard";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +16,21 @@ export default async function ImportPage() {
   const context = await requireContext();
   const t = await getTranslations("import");
   const tCommon = await getTranslations("common");
+  const tMobile = await getTranslations("mobile");
+
+  // Come nell'app: un viewer non importa e non annulla import, vede solo l'avviso.
+  if (context.role === "viewer") {
+    return (
+      <div className="space-y-5">
+        <Link href="/transactions" className="text-sm font-semibold text-accent hover:underline">
+          ← {t("backToTransactions")}
+        </Link>
+        <PageHeader title={t("title")} description={t("subtitle")} />
+        <Alert tone="warning">{tMobile("errors.forbidden")}</Alert>
+      </div>
+    );
+  }
+
   const [accounts, batches] = await Promise.all([listAccounts(), listImportBatches()]);
   const names = new Map(accounts.map((account) => [account.id, account.name]));
 

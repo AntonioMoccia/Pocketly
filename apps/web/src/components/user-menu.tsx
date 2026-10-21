@@ -72,6 +72,16 @@ export function UserMenu({
 
           <div className="my-1 h-px bg-border" />
 
+          {/* Su telefono la barra in basso ha cinque sezioni: il budget sta qui, come in "Altro" nell'app. */}
+          <Link
+            href="/budget"
+            onClick={() => setOpen(false)}
+            className="block rounded-xl px-3 py-2.5 text-sm text-ink-secondary hover:bg-surface-2 hover:text-ink"
+            role="menuitem"
+          >
+            {t("budget")}
+          </Link>
+
           <Link
             href="/settings"
             onClick={() => setOpen(false)}

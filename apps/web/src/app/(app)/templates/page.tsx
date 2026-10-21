@@ -32,11 +32,14 @@ export default async function TemplatesPage() {
         title={t("title")}
         description={t("subtitle")}
         actions={
-          <TemplateEditor
-            envelopes={envelopeOptions}
-            baseCurrency={context.household.baseCurrency}
-            locale={context.locale}
-          />
+          // Come nell'app: il viewer non crea modelli.
+          context.role !== "viewer" ? (
+            <TemplateEditor
+              envelopes={envelopeOptions}
+              baseCurrency={context.household.baseCurrency}
+              locale={context.locale}
+            />
+          ) : undefined
         }
       />
 

@@ -7,6 +7,7 @@ import { listEnvelopes } from "@/data/envelopes";
 import { deleteTemplateAction, duplicateTemplateAction } from "@/app/actions/misc";
 import { Button, PageHeader } from "@/components/ui";
 import { TemplateEditor } from "../template-editor";
+import { ConfirmButton } from "@/components/confirm-button";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,8 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
   if (!template) notFound();
 
   const envelopes = await listEnvelopes();
+  // Come nell'app: il viewer vede il modello ma non lo modifica.
+  const canWrite = context.role !== "viewer";
 
   return (
     <div className="space-y-5">
@@ -40,23 +43,29 @@ export default async function TemplatePage({ params }: { params: Promise<{ id: s
         }))}
         baseCurrency={context.household.baseCurrency}
         locale={context.locale}
+        readOnly={!canWrite}
       />
 
-      <div className="flex flex-wrap gap-2">
-        <form action={duplicateTemplateAction}>
-          <input type="hidden" name="templateId" value={id} />
-          <input type="hidden" name="name" value={`${template.name} (2)`} />
-          <Button type="submit" variant="outline">
-            {t("duplicate")}
-          </Button>
-        </form>
-        <form action={deleteTemplateAction}>
-          <input type="hidden" name="templateId" value={id} />
-          <Button type="submit" variant="ghost" className="text-critical">
-            {tCommon("delete")}
-          </Button>
-        </form>
-      </div>
+      {canWrite ? (
+        <div className="flex flex-wrap gap-2">
+          <form action={duplicateTemplateAction}>
+            <input type="hidden" name="templateId" value={id} />
+            <input type="hidden" name="name" value={`${template.name} (2)`} />
+            <Button type="submit" variant="outline">
+              {t("duplicate")}
+            </Button>
+          </form>
+          <ConfirmButton
+            action={deleteTemplateAction}
+            label={tCommon("delete")}
+            question={tCommon("deleteQuestion")}
+            confirmLabel={tCommon("delete")}
+            cancelLabel={tCommon("cancel")}
+          >
+            <input type="hidden" name="templateId" value={id} />
+          </ConfirmButton>
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -160,6 +160,22 @@ export async function categorizeTransaction(
     envelopeId = category?.defaultEnvelopeId ?? null;
   }
 
+  // Un movimento si assegna solo ai Pocket del suo conto: una spesa su BPER
+  // non puo finire in un Pocket di Revolut (regole e categorie comprese).
+  if (envelopeId) {
+    const [envelope] = await db
+      .select({ accountId: envelopes.accountId })
+      .from(envelopes)
+      .where(and(eq(envelopes.id, envelopeId), eq(envelopes.householdId, householdId)));
+    const [owner] = await db
+      .select({ accountId: transactions.accountId })
+      .from(transactions)
+      .where(and(eq(transactions.id, transactionId), eq(transactions.householdId, householdId)));
+    if (!envelope || !owner || (await accountHome(envelope.accountId)) !== (await accountHome(owner.accountId))) {
+      envelopeId = null;
+    }
+  }
+
   const result = await db
     .update(transactions)
     .set({
@@ -169,6 +185,12 @@ export async function categorizeTransaction(
     .where(and(eq(transactions.id, transactionId), eq(transactions.householdId, householdId)))
     .returning({ id: transactions.id });
   if (result.length === 0) throw new DomainError("notFound");
+}
+
+/** Il conto principale a cui appartiene un conto (se stesso, o il padre se Pocket). */
+async function accountHome(accountId: string): Promise<string> {
+  const [row] = await db.select({ parentId: accounts.parentId }).from(accounts).where(eq(accounts.id, accountId));
+  return row?.parentId ?? accountId;
 }
 
 /**

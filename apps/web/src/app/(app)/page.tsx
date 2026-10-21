@@ -6,37 +6,46 @@ import { listAccounts } from "@/data/accounts";
 import { listEnvelopes } from "@/data/envelopes";
 import { listGoals } from "@/data/goals";
 import { openPayday } from "@/data/payday";
-import { listTransferTodos, uncategorizedCount } from "@/data/transactions";
+import { listTodo } from "@/data/todo";
+import { TodoCard } from "./todo-card";
 import { buildAccountTree, flattenTree, ACCOUNT_CATEGORIES } from "@pocketly/domain/networth";
 import { formatMoney } from "@pocketly/domain/money";
 import { daysBetween, formatDate, startOfMonth, today } from "@pocketly/domain/date";
+import { budgetTotals, overspentEnvelopes, type BudgetEnvelope } from "@pocketly/domain/budget";
 import { Alert, Badge, Card, CardBody, CardHeader, CardTitle, LinkButton, pocketTone, Progress } from "@/components/ui";
-import { CategoryBar, MonthlyTrend } from "@/components/charts";
+import { CategoryBar, EnvelopeBar, MonthlyTrend } from "@/components/charts";
 
 export const dynamic = "force-dynamic";
 
 /** Giorni oltre i quali un saldo si considera vecchio. */
 const STALE_DAYS = 35;
 
-export default async function OverviewPage() {
+export default async function OverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ done?: string }>;
+}) {
   const context = await requireContext();
   const t = await getTranslations("dashboard");
   const tNav = await getTranslations("nav");
   const { locale, household } = context;
+  // Come nell'app: il viewer non trova le scorciatoie di scrittura.
+  const canWrite = context.role !== "viewer";
   const currency = household.baseCurrency;
   const now = today();
+  // Il mese del budget segue il fuso dell'household, come nell'app.
+  const budgetMonth = startOfMonth(today(household.timezone));
 
-  const [netWorth, history, previous, accounts, envelopes, goals, payday, todos, pending] =
+  const [netWorth, history, previous, accounts, envelopes, goals, payday, todo] =
     await Promise.all([
       currentNetWorth(currency),
       netWorthHistory(6),
       previousSnapshot(startOfMonth(now)),
       listAccounts(),
-      listEnvelopes(),
+      listEnvelopes({ month: budgetMonth }),
       listGoals(currency),
       openPayday(),
-      listTransferTodos(),
-      uncategorizedCount(now),
+      listTodo(),
     ]);
 
   const delta = previous ? netWorth.totalCents - previous.total : null;
@@ -46,7 +55,6 @@ export default async function OverviewPage() {
       account.parentId &&
       (!account.balanceDate || daysBetween(account.balanceDate, now) > STALE_DAYS),
   );
-  const overspent = envelopes.filter((envelope) => envelope.overspent);
   const pockets = flattenTree(buildAccountTree(accounts)).filter(
     (account) => account.parentId && !account.isDefault,
   );
@@ -71,39 +79,32 @@ export default async function OverviewPage() {
       <header className="mb-1">
         <p className="text-sm text-ink-muted">{formatDate(now, locale, "long")}</p>
         <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
-          {overspent.length > 0 || stale.length > 0
+          {todo.length > 0
             ? t("greetingAttention", { name: firstName(context.user.name) })
             : t("greetingCalm", { name: firstName(context.user.name) })}
         </h1>
       </header>
 
-      <div className="flex flex-wrap gap-2">
-        <LinkButton href="/accounts/balances" variant="secondary">
-          {tNav("balances")}
-        </LinkButton>
-        <LinkButton href="/payday">{t("startPayday")}</LinkButton>
-      </div>
+      {canWrite ? (
+        <div className="flex flex-wrap gap-2">
+          {/* "Saldi" solo se ci sono conti da aggiornare a mano. */}
+          {todo.some((item) => item.type === "balances") ? (
+            <LinkButton href="/accounts/balances" variant="secondary">
+              {tNav("balances")}
+            </LinkButton>
+          ) : null}
+          <LinkButton href="/payday">{t("startPayday")}</LinkButton>
+        </div>
+      ) : null}
 
       {netWorth.missingRates.length > 0 ? (
         <Alert tone="warning">{t("missingRates", { currencies: netWorth.missingRates.join(", ") })}</Alert>
       ) : null}
 
-      {overspent.length > 0 ? (
-        <Alert
-          tone="critical"
-          title={t("overspentTitle", { count: overspent.length })}
-          action={
-            <LinkButton href={`/envelopes/${overspent[0]!.id}`} size="sm" variant="secondary">
-              {t("coverNow")}
-            </LinkButton>
-          }
-        >
-          {overspent
-            .slice(0, 3)
-            .map((envelope) => `${envelope.name} ${formatMoney(envelope.availableCents, currency, locale)}`)
-            .join(" · ")}
-        </Alert>
+      {(await searchParams).done === "categorize" ? (
+        <Alert tone="good">{t("categorizeDone")}</Alert>
       ) : null}
+      <TodoCard items={todo} locale={locale} currency={currency} />
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Card className="p-5">
@@ -138,8 +139,16 @@ export default async function OverviewPage() {
           </div>
         </Card>
 
-        <PaydayCard payday={payday} currency={currency} locale={locale} />
+        <PaydayCard payday={payday} currency={currency} locale={locale} canWrite={canWrite} />
       </div>
+
+      <BudgetCard
+        envelopes={envelopes}
+        month={budgetMonth}
+        currency={currency}
+        locale={locale}
+        canWrite={canWrite}
+      />
 
       {pockets.length > 0 ? (
         <Card className="p-5">
@@ -234,55 +243,6 @@ export default async function OverviewPage() {
         </Card>
       </div>
 
-      {(stale.length > 0 || todos.length > 0 || pending > 0) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {stale.length > 0 ? (
-            <Alert
-              tone="warning"
-              title={t("staleBalances")}
-              action={
-                <LinkButton href="/accounts/balances" size="sm" variant="secondary">
-                  {t("updateNow")}
-                </LinkButton>
-              }
-            >
-              {t("staleBalancesDesc", { count: stale.length, days: STALE_DAYS })}
-            </Alert>
-          ) : null}
-
-          {todos.length > 0 ? (
-            <Alert
-              tone="warning"
-              title={t("transfersTodo", { count: todos.length })}
-              action={
-                <LinkButton href="/transactions" size="sm" variant="secondary">
-                  {t("details")}
-                </LinkButton>
-              }
-            >
-              {todos
-                .slice(0, 2)
-                .map(
-                  (todo) =>
-                    `${todo.fromAccountName} → ${todo.toAccountName} ${formatMoney(todo.amount, todo.currency.trim(), locale, { compact: true })}`,
-                )
-                .join(" · ")}
-            </Alert>
-          ) : null}
-
-          {pending > 0 ? (
-            <Alert
-              tone="accent"
-              title={t("toCategorize", { count: pending })}
-              action={
-                <LinkButton href="/transactions?filter=uncategorized" size="sm" variant="secondary">
-                  {t("details")}
-                </LinkButton>
-              }
-            />
-          ) : null}
-        </div>
-      )}
     </div>
   );
 }
@@ -291,14 +251,121 @@ function firstName(name: string): string {
   return name.trim().split(/\s+/)[0] ?? name;
 }
 
+/**
+ * Riepilogo del budget del mese: assegnato, speso, disponibile e Pocket
+ * sforati. Uguale alla scheda della Home dell'app.
+ */
+async function BudgetCard({
+  envelopes,
+  month,
+  currency,
+  locale,
+  canWrite,
+}: {
+  envelopes: BudgetEnvelope[];
+  month: string;
+  currency: string;
+  locale: string;
+  canWrite: boolean;
+}) {
+  const t = await getTranslations("budget");
+  const tEnvelopes = await getTranslations("envelopes");
+  if (envelopes.length === 0) return null;
+
+  const totals = budgetTotals(envelopes, currency);
+  const overspent = overspentEnvelopes(envelopes);
+  const money = (cents: number, code = currency) => formatMoney(cents, code, locale, { compact: true });
+  const monthLabel = new Intl.DateTimeFormat(locale, { month: "long", timeZone: "UTC" }).format(
+    new Date(`${month}T00:00:00Z`),
+  );
+
+  return (
+    <Card className="p-5">
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <CardTitle className="first-letter:uppercase">{t("homeTitle", { month: monthLabel })}</CardTitle>
+        <Link href="/budget" className="text-sm font-semibold text-accent hover:underline">
+          {t("seeBudget")}
+        </Link>
+      </div>
+
+      <dl className="grid grid-cols-3 gap-3">
+        <div className="min-w-0">
+          <dt className="text-xs text-ink-secondary">{t("assigned")}</dt>
+          <dd className="tabular truncate text-lg font-extrabold text-ink">{money(totals.assignedCents)}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-ink-secondary">{tEnvelopes("spent")}</dt>
+          <dd className="tabular truncate text-lg font-extrabold text-ink">{money(totals.spentCents)}</dd>
+        </div>
+        <div className="min-w-0">
+          <dt className="text-xs text-ink-secondary">{tEnvelopes("available")}</dt>
+          <dd
+            className={`tabular truncate text-lg font-extrabold ${totals.availableCents < 0 ? "text-critical" : "text-ink"}`}
+          >
+            {money(totals.availableCents)}
+          </dd>
+        </div>
+      </dl>
+
+      <EnvelopeBar className="mt-3" spent={totals.spentCents} assigned={totals.budgetedCents} />
+      <p className="mt-1.5 text-xs text-ink-muted">
+        {t("usedPercent", { percent: Math.round(totals.usedRatio * 100) })}
+      </p>
+
+      {overspent.length === 0 ? (
+        <p className="mt-3 text-sm font-semibold text-good">{t("allGood")}</p>
+      ) : (
+        <div className="mt-3 rounded-2xl bg-critical-soft p-3.5">
+          <p className="text-sm font-bold text-critical">
+            {t("overspentCount", { count: overspent.length })}
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {overspent.slice(0, 3).map((envelope) => (
+              <li key={envelope.id} className="flex items-center justify-between gap-3 text-sm">
+                <span className="min-w-0 truncate text-ink">{envelope.name}</span>
+                <span className="flex shrink-0 items-center gap-3">
+                  <span className="tabular font-bold text-critical">
+                    {money(envelope.availableCents, envelope.accountCurrency)}
+                  </span>
+                  {/* Il viewer vede gli sforamenti ma non li copre. */}
+                  {canWrite ? (
+                    <Link
+                      href={`/envelopes/${envelope.id}?month=${month}`}
+                      className="font-bold text-critical hover:underline"
+                    >
+                      {t("cover")}
+                    </Link>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {overspent.length > 3 ? (
+            <p className="mt-2 text-xs text-ink-secondary">
+              {t("overspentNames", {
+                names: overspent
+                  .slice(3)
+                  .map((envelope) => envelope.name)
+                  .join(", "),
+              })}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </Card>
+  );
+}
+
 async function PaydayCard({
   payday,
   currency,
   locale,
+  canWrite,
 }: {
   payday: Awaited<ReturnType<typeof openPayday>>;
   currency: string;
   locale: string;
+  canWrite: boolean;
 }) {
   const t = await getTranslations("dashboard");
 
@@ -348,11 +415,13 @@ async function PaydayCard({
       <p className="text-xs font-bold uppercase tracking-wide text-accent">{t("nextPayday")}</p>
       <p className="mt-1 text-2xl font-extrabold text-ink">{t("noIncome")}</p>
       <p className="mt-1 text-sm text-ink-secondary">{t("noIncomeDesc")}</p>
-      <div className="mt-auto pt-4">
-        <LinkButton href="/payday" className="w-full">
-          {t("startPayday")}
-        </LinkButton>
-      </div>
+      {canWrite ? (
+        <div className="mt-auto pt-4">
+          <LinkButton href="/payday" className="w-full">
+            {t("startPayday")}
+          </LinkButton>
+        </div>
+      ) : null}
     </Card>
   );
 }

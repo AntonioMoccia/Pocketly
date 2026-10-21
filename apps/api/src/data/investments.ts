@@ -27,12 +27,18 @@ export type InvestmentAccount = {
 
 /** Conti di categoria "investimenti" o "capitale garantito", con i versamenti. */
 export async function listInvestments(householdId: string): Promise<InvestmentAccount[]> {
-  // Solo i conti principali: il loro saldo e gia la somma dei Pocket, che
-  // elencati a parte comparirebbero due volte.
-  const accounts = (await listAccounts(householdId)).filter(
-    (account) =>
-      !account.parentId &&
-      (account.category === "investments" || account.category === "guaranteed_capital"),
+  // Conti e Pocket d'investimento (un ETF puo stare in un Pocket di Trade
+  // Republic). Il Principale e gia rappresentato dal suo conto; un conto che
+  // contiene Pocket d'investimento si lascia fuori, perche il suo saldo e la
+  // loro somma e comparirebbe due volte.
+  const all = await listAccounts(householdId);
+  const isInvestment = (account: (typeof all)[number]) =>
+    account.category === "investments" || account.category === "guaranteed_capital";
+  const parentsWithInvestments = new Set(
+    all.filter((account) => account.parentId && !account.isDefault && isInvestment(account)).map((account) => account.parentId),
+  );
+  const accounts = all.filter(
+    (account) => isInvestment(account) && !account.isDefault && !parentsWithInvestments.has(account.id),
   );
   if (accounts.length === 0) return [];
 

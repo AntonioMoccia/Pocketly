@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "./ui";
@@ -12,7 +11,6 @@ import { Button } from "./ui";
  */
 export function PasskeyButton({ className }: { className?: string }) {
   const t = useTranslations("auth");
-  const router = useRouter();
   const [supported, setSupported] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -39,7 +37,8 @@ export function PasskeyButton({ className }: { className?: string }) {
           try {
             const result = await authClient.signIn.passkey();
             if (result?.error) setFailed(true);
-            else router.push("/");
+            // `/after-login` e una route, non una pagina: navigazione piena.
+            else window.location.assign("/after-login");
           } catch {
             setFailed(true);
           } finally {

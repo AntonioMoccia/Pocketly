@@ -8,6 +8,7 @@
  */
 import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { households } from "@api/db/schema";
 import { db } from "@api/db";
 import {
   accounts,
@@ -195,6 +196,17 @@ export async function listEnvelopes(
     listAccounts(householdId, { asOf: monthEnd, includeArchived: true }),
   ]);
   const balances = new Map(accountRows.map((account) => [account.id, account.balanceCents]));
+  // Il saldo di un conto principale comprende i suoi Pocket: la sua busta vale
+  // solo la parte che non ha una busta propria (di solito il Principale),
+  // altrimenti i soldi dei Pocket si contano due volte.
+  const withOwnEnvelope = new Set(
+    rows.filter((row) => row.kind === "real").map((row) => row.accountId),
+  );
+  for (const account of accountRows) {
+    if (!account.parentId || !withOwnEnvelope.has(account.id)) continue;
+    const parentBalance = balances.get(account.parentId);
+    if (parentBalance !== undefined) balances.set(account.parentId, parentBalance - account.balanceCents);
+  }
 
   return rows.map((row) => {
     const current = monthTotals.get(row.id) ?? emptyTotals();
@@ -470,7 +482,8 @@ export type MonthCloseResult = {
 export async function closeMonth(
   householdId: string,
   month: string,
-  userId: string,
+  /** Null quando chiude il job automatico del giorno 1. */
+  userId: string | null,
 ): Promise<MonthCloseResult> {
   const key = monthKey(month);
 
@@ -601,4 +614,20 @@ export async function envelopeTransactions(
       ),
     )
     .orderBy(sql`${transactions.bookedDate} desc`);
+}
+
+/**
+ * Job del giorno 1: chiude il mese precedente per ogni household. Avanzi e
+ * riporti seguono la politica di ogni Pocket; un mese gia chiuso resta com'e.
+ */
+export async function closePreviousMonthAll(
+  day: string = today(),
+): Promise<{ householdId: string; result: MonthCloseResult }[]> {
+  const previous = addMonths(startOfMonth(day), -1);
+  const rows = await db.select({ id: households.id }).from(households);
+  const out: { householdId: string; result: MonthCloseResult }[] = [];
+  for (const row of rows) {
+    out.push({ householdId: row.id, result: await closeMonth(row.id, previous, null) });
+  }
+  return out;
 }

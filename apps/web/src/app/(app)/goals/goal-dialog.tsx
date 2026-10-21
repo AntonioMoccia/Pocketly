@@ -4,6 +4,7 @@ import { useActionState, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { deleteGoalAction, saveGoalAction } from "@/app/actions/misc";
 import { idleState } from "@/lib/action-state";
+import { ConfirmButton } from "@/components/confirm-button";
 import { AmountInput, Button, Checkbox, Field, Input, Select, Textarea } from "@/components/ui";
 import { toMajor } from "@pocketly/domain/money";
 
@@ -83,7 +84,8 @@ export function GoalDialog({
                   <AmountInput
                     id="goal-target"
                     name="target"
-                    defaultValue={goal ? plain(goal.targetCents, goal.currency) : ""}
+                    // Target 0 vuol dire "da impostare": il campo resta vuoto.
+                    defaultValue={goal && goal.targetCents > 0 ? plain(goal.targetCents, goal.currency) : ""}
                     placeholder="0,00"
                   />
                 </Field>
@@ -148,12 +150,16 @@ export function GoalDialog({
             </form>
 
             {goal ? (
-              <form action={deleteGoalAction} className="mt-4 border-t border-border pt-4">
+              <ConfirmButton
+                action={deleteGoalAction}
+                label={tCommon("delete")}
+                question={tCommon("deleteQuestion")}
+                confirmLabel={tCommon("delete")}
+                cancelLabel={tCommon("cancel")}
+                className="mt-4 border-t border-border pt-4"
+              >
                 <input type="hidden" name="goalId" value={goal.id} />
-                <Button type="submit" variant="ghost" size="sm" className="text-critical">
-                  {tCommon("delete")}
-                </Button>
-              </form>
+              </ConfirmButton>
             ) : null}
           </div>
         </div>

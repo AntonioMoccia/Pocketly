@@ -9,12 +9,12 @@ import {
   listConnections,
   startConnection,
 } from "@api/data/bank";
-import { syncConnection } from "@api/data/bank-sync";
+import { syncAllDue, syncConnection } from "@api/data/bank-sync";
 import { createAccount } from "@api/data/accounts";
 import { ensureEnvelopeForAccount } from "@api/data/envelopes";
 import { decryptSecret } from "@api/lib/crypto";
 import { BankProviderError, type BankProvider } from "@api/bank/provider";
-import type { BankTxInput } from "@pocketly/domain/bank";
+import { bankStateAppRedirect, type BankTxInput } from "@pocketly/domain/bank";
 import { seedHousehold } from "../support/fixtures";
 
 /** Provider finto: una banca, un conto, movimenti e saldo modificabili. */
@@ -27,6 +27,7 @@ function fakeProvider() {
     transactions: [] as BankTxInput[],
     fail: null as null | BankProviderError,
     accountHash: "hash-bper",
+    noAccounts: false,
   };
   const provider: BankProvider = {
     async listInstitutions() {
@@ -50,16 +51,18 @@ function fakeProvider() {
       return {
         sessionId: `session-${state.sessions}`,
         validUntil: "2027-04-01T00:00:00+00:00",
-        accounts: [
-          {
-            uid: `uid-${state.sessions}`,
-            iban: "IT60X0542811101000000123456",
-            name: "Conto BPER",
-            currency: "EUR",
-            identificationHash: state.accountHash,
-            cashAccountType: "CACC",
-          },
-        ],
+        accounts: state.noAccounts
+          ? []
+          : [
+              {
+                uid: `uid-${state.sessions}`,
+                iban: "IT60X0542811101000000123456",
+                name: "Conto BPER",
+                currency: "EUR",
+                identificationHash: state.accountHash,
+                cashAccountType: "CACC",
+              },
+            ],
       };
     },
     async fetchBalances() {
@@ -126,6 +129,38 @@ describe("consenso", () => {
     expect(row?.stateHash).not.toBe(fake.state.lastStart!.state);
   });
 
+  it("partito dall'app: lo state porta il rimando all'app e si completa come gli altri", async () => {
+    const fake = fakeProvider();
+    await startConnection(
+      seed.householdId,
+      seed.userId,
+      { aspspName: "Mock ASPSP", country: "IT", appRedirect: "pocketly://bank" },
+      fake.provider,
+    );
+    const state = fake.state.lastStart!.state;
+    expect(bankStateAppRedirect(state)).toBe("pocketly://bank");
+
+    const { connectionId } = await completeConnection(
+      seed.householdId,
+      seed.userId,
+      { code: "c", state },
+      fake.provider,
+    );
+    const [row] = await db.select().from(bankConnections).where(eq(bankConnections.id, connectionId));
+    expect(row?.status).toBe("active");
+  });
+
+  it("partito dall'app: un rimando che non e dell'app viene rifiutato", async () => {
+    await expect(
+      startConnection(
+        seed.householdId,
+        seed.userId,
+        { aspspName: "Mock ASPSP", country: "IT", appRedirect: "https://evil.example" },
+        fakeProvider().provider,
+      ),
+    ).rejects.toMatchObject({ code: "validation" });
+  });
+
   it("una banca che non c'e nel catalogo viene rifiutata", async () => {
     await expect(
       startConnection(
@@ -172,6 +207,31 @@ describe("consenso", () => {
     await expect(
       completeConnection(seed.householdId, seed.userId, { code: "c", state: goodState }, fake.provider),
     ).rejects.toMatchObject({ code: "bankStateInvalid" });
+  });
+
+  it("una banca che autorizza senza condividere conti: errore chiaro, sessione revocata", async () => {
+    const fake = fakeProvider();
+    fake.state.noAccounts = true;
+    await startConnection(
+      seed.householdId,
+      seed.userId,
+      { aspspName: "Mock ASPSP", country: "IT" },
+      fake.provider,
+    );
+    await expect(
+      completeConnection(
+        seed.householdId,
+        seed.userId,
+        { code: "c", state: fake.state.lastStart!.state },
+        fake.provider,
+      ),
+    ).rejects.toMatchObject({ code: "bankNoAccounts" });
+    expect(fake.state.revoked).toEqual(["session-1"]);
+    const rows = await db
+      .select()
+      .from(bankConnections)
+      .where(eq(bankConnections.householdId, seed.householdId));
+    expect(rows.filter((row) => row.status === "active")).toHaveLength(0);
   });
 
   it("l'elenco non espone mai la sessione", async () => {
@@ -348,6 +408,22 @@ describe("sincronizzazione", () => {
     const psu = { ipAddress: "10.0.0.1", userAgent: "test" };
     expect((await syncConnection(connectionId, { provider: fake.provider, psu })).outcome).toBe("ok");
     expect((await syncConnection(connectionId, { provider: fake.provider, psu })).outcome).toBe("skipped");
+  });
+
+  it("il job automatico salta le connessioni aggiornate da meno di sei ore", async () => {
+    const seed = await seedHousehold();
+    const { connectionId, fake } = await connect(seed);
+    const mine = (reports: Awaited<ReturnType<typeof syncAllDue>>) =>
+      reports.filter((report) => report.connectionId === connectionId);
+    expect(mine(await syncAllDue(fake.provider))).toHaveLength(1);
+    expect(mine(await syncAllDue(fake.provider))).toHaveLength(0);
+
+    // Sette ore dopo (il Mac era in stop, il turno delle 18 e saltato) si riparte.
+    await db
+      .update(bankConnections)
+      .set({ lastSyncAt: new Date(Date.now() - 7 * 3600_000), syncStartedAt: null })
+      .where(eq(bankConnections.id, connectionId));
+    expect(mine(await syncAllDue(fake.provider))).toHaveLength(1);
   });
 
   it("il saldo del Principale e quello della banca meno gli altri Pocket", async () => {

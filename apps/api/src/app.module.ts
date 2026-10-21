@@ -4,8 +4,11 @@ import { AccessGuard } from "./common/guards";
 import { JobsService } from "./jobs.service";
 import { HealthController } from "./modules/health.controller";
 import { MeController } from "./modules/me.controller";
+import { TodoController } from "./modules/todo.controller";
 import { AuthController } from "./modules/auth/auth.controller";
 import { SessionsController, TokenController } from "./modules/auth/token.controller";
+import { AppLoginController } from "./modules/auth/app-login.controller";
+import { SecurityController } from "./modules/auth/security.controller";
 import { AccountsController } from "./modules/accounts/accounts.controller";
 import { PaydayModule } from "./modules/payday/payday.module";
 import { FxModule } from "./modules/fx/fx.module";
@@ -38,9 +41,12 @@ import { BankModule } from "./modules/bank/bank.module";
   controllers: [
     HealthController,
     MeController,
+    TodoController,
     AuthController,
     TokenController,
+    AppLoginController,
     SessionsController,
+    SecurityController,
     AccountsController,
   ],
   providers: [{ provide: APP_GUARD, useClass: AccessGuard }, JobsService],

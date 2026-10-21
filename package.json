@@ -13,6 +13,7 @@
     "build": "npm run build -w @pocketly/api && npm run build -w @pocketly/web",
     "start:api": "npm run start -w @pocketly/api",
     "start:web": "npm run start -w @pocketly/web",
+    "mobile": "npm run start -w @pocketly/mobile --",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test -w @pocketly/domain",
     "test:e2e": "node --env-file-if-exists=.env scripts/ensure-e2e-db.mjs && npm run test:e2e -w @pocketly/web",

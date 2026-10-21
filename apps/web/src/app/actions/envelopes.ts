@@ -7,12 +7,16 @@ import { requireWritableContext } from "@/lib/session";
 import { api } from "@/lib/api";
 import type { MonthCloseResult } from "@/data/envelopes";
 import { parseAmountToCents } from "@pocketly/domain/money";
-import { today } from "@pocketly/domain/date";
+import { isIsoDate, today } from "@pocketly/domain/date";
 
 function refresh(envelopeId?: string) {
   revalidatePath("/transactions");
   revalidatePath("/accounts");
+  // La copertura si fa anche dalla pagina del Pocket.
+  revalidatePath("/accounts/[id]", "page");
   revalidatePath("/");
+  // La pagina Budget mostra tutti i Pocket del mese, con coperture e spostamenti.
+  revalidatePath("/budget");
   if (envelopeId) revalidatePath(`/envelopes/${envelopeId}`);
 }
 
@@ -116,14 +120,21 @@ export async function moveEnvelopeAction(
       return fail("errors.validation");
     }
 
-    await api.post("/envelope-moves", {
+    if (fromEnvelopeId === toEnvelopeId) return fail("errors.validation");
+    // La pagina manda oggi nel fuso dell'household; senza, decide l'API.
+    const date = String(formData.get("date") ?? "");
+
+    const result = await api.post<{ moveId: string; transferTodoId: string | null }>("/envelope-moves", {
       fromEnvelopeId,
       toEnvelopeId,
       amountCents: amount,
       reason: "manual",
+      ...(isIsoDate(date) ? { date } : {}),
     });
     refresh(toEnvelopeId);
-    return ok();
+    return ok({
+      messageKey: result.transferTodoId ? "budget.movedWithTransfer" : "budget.moved",
+    });
   });
 }
 

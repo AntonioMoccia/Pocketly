@@ -43,6 +43,10 @@ export function CategorizeForm({
   suggestion,
   locale,
   nextId,
+  inQueue = false,
+  suggestedCategoryId = null,
+  suggestedEnvelopeId = null,
+  canWrite = true,
 }: {
   transaction: {
     id: string;
@@ -63,14 +67,21 @@ export function CategorizeForm({
   suggestion: { value: string; wouldMatch: number } | null;
   locale: string;
   nextId: string | null;
+  /** Fa parte della coda guidata: dopo il salvataggio si va avanti. */
+  inQueue?: boolean;
+  /** Categoria e Pocket dell'ultimo movimento simile: proposti, si cambiano. */
+  suggestedCategoryId?: string | null;
+  suggestedEnvelopeId?: string | null;
+  /** Il viewer vede categoria e Pocket ma non li cambia. Come nell'app. */
+  canWrite?: boolean;
 }) {
   const t = useTranslations("transactions");
   const tCommon = useTranslations("common");
   const router = useRouter();
   const [state, action, pending] = useActionState(categorizeAction, idleState);
 
-  const [categoryId, setCategoryId] = useState(transaction.categoryId ?? "");
-  const [envelopeId, setEnvelopeId] = useState(transaction.envelopeId ?? "");
+  const [categoryId, setCategoryId] = useState(transaction.categoryId ?? suggestedCategoryId ?? "");
+  const [envelopeId, setEnvelopeId] = useState(transaction.envelopeId ?? suggestedEnvelopeId ?? "");
   const [touchedEnvelope, setTouchedEnvelope] = useState(false);
 
   const relevant = categories.filter((category) =>
@@ -118,25 +129,27 @@ export function CategorizeForm({
       <form action={action} className="mt-5 space-y-4">
         <input type="hidden" name="transactionId" value={transaction.id} />
 
-        <fieldset>
+        <fieldset disabled={!canWrite}>
           <legend className="text-sm font-medium text-ink-secondary">{t("category")}</legend>
-          <div className="mt-2 flex flex-wrap gap-2">
-            {quick.map((category) => (
-              <button
-                key={category.id}
-                type="button"
-                onClick={() => choose(category.id)}
-                className={cn(
-                  "rounded-full border px-4 py-2 text-sm font-medium transition-colors",
-                  categoryId === category.id
-                    ? "border-accent bg-accent-soft text-accent-ink"
-                    : "border-border bg-surface-1 text-ink-secondary hover:border-border-strong",
-                )}
-              >
-                {category.name}
-              </button>
-            ))}
-          </div>
+          {canWrite ? (
+            <div className="mt-2 flex flex-wrap gap-2">
+              {quick.map((category) => (
+                <button
+                  key={category.id}
+                  type="button"
+                  onClick={() => choose(category.id)}
+                  className={cn(
+                    "rounded-full border px-4 py-2 text-sm font-medium transition-colors",
+                    categoryId === category.id
+                      ? "border-accent bg-accent-soft text-accent-ink"
+                      : "border-border bg-surface-1 text-ink-secondary hover:border-border-strong",
+                  )}
+                >
+                  {category.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           <Select
             className="mt-2"
@@ -154,7 +167,7 @@ export function CategorizeForm({
           </Select>
         </fieldset>
 
-        <div className="rounded-card border border-border p-3.5">
+        <fieldset disabled={!canWrite} className="rounded-card border border-border p-3.5">
           <p className="text-xs text-ink-muted">{t("envelope")}</p>
           <GroupedPicker
             name="envelopeId"
@@ -182,9 +195,9 @@ export function CategorizeForm({
               })}
             </p>
           ) : null}
-        </div>
+        </fieldset>
 
-        {suggestion && categoryId ? (
+        {suggestion && categoryId && canWrite ? (
           <div className="rounded-card bg-good-soft p-3.5">
             <Checkbox
               name="createRule"
@@ -204,41 +217,46 @@ export function CategorizeForm({
           </p>
         ) : null}
 
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" size="lg" disabled={pending} className="flex-1">
-            {pending ? tCommon("saving") : nextId ? t("saveAndNext") : tCommon("save")}
-          </Button>
-          {nextId ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="lg"
-              onClick={() => router.push(`/transactions/${nextId}`)}
-            >
-              {t("skip")}
+        {inQueue ? <input type="hidden" name="next" value={nextId ?? "__done__"} /> : null}
+        {canWrite ? (
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" size="lg" disabled={pending} className="flex-1">
+              {pending ? tCommon("saving") : nextId ? t("saveAndNext") : tCommon("save")}
             </Button>
-          ) : null}
-        </div>
+            {nextId ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="lg"
+                onClick={() => router.push(`/transactions/${nextId}`)}
+              >
+                {t("skip")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </form>
 
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
-        <form action={ignoreTransactionAction}>
-          <input type="hidden" name="transactionId" value={transaction.id} />
-          <input type="hidden" name="ignored" value={transaction.ignored ? "false" : "true"} />
-          <Button type="submit" variant="ghost" size="sm">
-            {transaction.ignored ? t("unignore") : t("ignore")}
-          </Button>
-        </form>
-        <ConfirmButton
-          action={deleteTransactionAction}
-          label={t("delete")}
-          question={t("deleteQuestion")}
-          confirmLabel={t("deleteConfirm")}
-          cancelLabel={tCommon("cancel")}
-        >
-          <input type="hidden" name="transactionId" value={transaction.id} />
-        </ConfirmButton>
-      </div>
+      {canWrite ? (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4">
+          <form action={ignoreTransactionAction}>
+            <input type="hidden" name="transactionId" value={transaction.id} />
+            <input type="hidden" name="ignored" value={transaction.ignored ? "false" : "true"} />
+            <Button type="submit" variant="ghost" size="sm">
+              {transaction.ignored ? t("unignore") : t("ignore")}
+            </Button>
+          </form>
+          <ConfirmButton
+            action={deleteTransactionAction}
+            label={t("delete")}
+            question={t("deleteQuestion")}
+            confirmLabel={t("deleteConfirm")}
+            cancelLabel={tCommon("cancel")}
+          >
+            <input type="hidden" name="transactionId" value={transaction.id} />
+          </ConfirmButton>
+        </div>
+      ) : null}
     </Card>
   );
 }

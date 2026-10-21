@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { api, authRequest } from "@/lib/api";
@@ -50,7 +51,8 @@ export async function signInAction(
     // Better Auth segnala cosi la richiesta del secondo fattore.
     if (result.data?.twoFactorRedirect) redirect("/two-factor");
 
-    redirect("/");
+    // Di solito la Home; se l'accesso e partito dall'app, il suo consenso.
+    redirect("/after-login");
   });
 }
 
@@ -103,7 +105,7 @@ export async function verifyTotpAction(
     if (result.status === 429) return fail("auth.tooManyAttempts");
     if (!result.ok) return fail("auth.twoFactorInvalid");
 
-    redirect("/");
+    redirect("/after-login");
   });
 }
 
@@ -119,8 +121,29 @@ export async function enableTotpAction(
     "/two-factor/enable",
     { password },
   );
+  if (result.status === 429) return fail("auth.tooManyAttempts");
   if (!result.ok) return fail("auth.invalidCredentials");
   return { ...ok(), totpUri: result.data?.totpURI, backupCodes: result.data?.backupCodes };
+}
+
+/**
+ * Conferma l'attivazione con il primo codice dell'app di autenticazione:
+ * solo da qui il secondo fattore vale al login. Better Auth apre una sessione
+ * nuova, e il suo cookie arriva al browser con `authRequest`.
+ */
+export async function confirmTotpAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  return runAction(async () => {
+    const parsed = totpSchema.safeParse({ code: formData.get("code") });
+    if (!parsed.success) return fail("auth.twoFactorInvalid");
+    const result = await authRequest("/two-factor/verify-totp", { code: parsed.data.code });
+    if (result.status === 429) return fail("auth.tooManyAttempts");
+    if (!result.ok) return fail("auth.twoFactorInvalid");
+    revalidatePath("/settings");
+    return ok({ messageKey: "auth.twoFactorOn" });
+  });
 }
 
 export async function disableTotpAction(
@@ -129,9 +152,12 @@ export async function disableTotpAction(
 ): Promise<ActionState> {
   return runAction(async () => {
     const password = String(formData.get("password") ?? "");
+    if (password.length < 1) return fail("auth.invalidCredentials");
     const result = await authRequest("/two-factor/disable", { password });
+    if (result.status === 429) return fail("auth.tooManyAttempts");
     if (!result.ok) return fail("auth.invalidCredentials");
-    return ok({ messageKey: "settings.passwordChanged" });
+    revalidatePath("/settings");
+    return ok({ messageKey: "auth.twoFactorOff" });
   });
 }
 
@@ -150,6 +176,7 @@ export async function changePasswordAction(
       newPassword: next,
       revokeOtherSessions: true,
     });
+    if (result.status === 429) return fail("auth.tooManyAttempts");
     if (!result.ok) return fail("auth.invalidCredentials");
     return ok({ messageKey: "settings.passwordChanged" });
   });

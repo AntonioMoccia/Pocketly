@@ -87,6 +87,7 @@ export function domainKey(code: string): string {
     bankNotConfigured: "bank.notConfigured",
     bankNotFound: "bank.notFound",
     bankStateInvalid: "bank.stateInvalid",
+    bankNoAccounts: "bank.callbackErrors.bankNoAccounts",
     bankLinkPocket: "bank.linkPocket",
     bankLinkCurrency: "bank.linkCurrency",
     bankLinkTaken: "bank.linkTaken",

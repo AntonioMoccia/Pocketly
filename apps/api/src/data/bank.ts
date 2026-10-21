@@ -11,7 +11,13 @@ import { and, eq, gt, inArray, isNotNull, lt, ne } from "drizzle-orm";
 import { db } from "@api/db";
 import { accounts, bankAccounts, bankConnections } from "@api/db/schema";
 import { getBankProvider, type Aspsp, type BankProvider } from "@api/bank";
-import { consentStatus, clampConsentValidUntil, type ConsentStatus } from "@pocketly/domain/bank";
+import {
+  appBankState,
+  consentStatus,
+  clampConsentValidUntil,
+  isAppRedirect,
+  type ConsentStatus,
+} from "@pocketly/domain/bank";
 import { decryptSecret, encryptSecret, hashToken } from "@api/lib/crypto";
 import { bankConfig } from "@api/bank/config";
 import { createAccount, DomainError } from "./accounts";
@@ -65,10 +71,13 @@ export async function startConnection(
     replacesConnectionId?: string | null;
     language?: string;
     redirectUrl?: string;
+    /** Collegamento partito dall'app: il sito, al ritorno, rimanda qui. */
+    appRedirect?: string | null;
   },
   provider?: BankProvider,
 ): Promise<{ url: string; connectionId: string }> {
   const bank = requireProvider(provider);
+  if (input.appRedirect && !isAppRedirect(input.appRedirect)) throw new DomainError("validation");
   const country = input.country.trim().toUpperCase();
 
   // La banca deve esistere nel catalogo: da li vengono durata del consenso e
@@ -91,7 +100,8 @@ export async function startConnection(
     if (!previous) throw new DomainError("notFound");
   }
 
-  const state = randomBytes(32).toString("base64url");
+  const random = randomBytes(32).toString("base64url");
+  const state = input.appRedirect ? appBankState(input.appRedirect, random) : random;
   const [row] = await db
     .insert(bankConnections)
     .values({
@@ -162,6 +172,15 @@ export async function completeConnection(
     // Nessuna sessione: la richiesta non lascia tracce, si riprova da capo.
     await db.delete(bankConnections).where(eq(bankConnections.id, pending.id));
     throw error;
+  }
+
+  // Sessione valida ma senza conti: con l'app Enable Banking in modalita
+  // ristretta succede finche i conti non sono abilitati dal Control Panel.
+  // Una connessione "attiva" vuota non sincronizzerebbe mai nulla.
+  if (session.accounts.length === 0) {
+    await bank.revoke(session.sessionId).catch(() => undefined);
+    await db.delete(bankConnections).where(eq(bankConnections.id, pending.id));
+    throw new DomainError("bankNoAccounts");
   }
 
   const replaced = await db.transaction(async (tx) => {

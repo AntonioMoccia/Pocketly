@@ -39,6 +39,8 @@ export default async function GoalsPage() {
   const t = await getTranslations("goals");
   const tInv = await getTranslations("investments");
   const { household, locale } = context;
+  // Come nell'app: il viewer non crea, non modifica e non registra versamenti.
+  const canWrite = context.role !== "viewer";
 
   const [goals, investments, accounts] = await Promise.all([
     listGoals(household.baseCurrency),
@@ -69,10 +71,12 @@ export default async function GoalsPage() {
         eyebrow={t("activeCount", { count: active.filter((goal) => goal.status === "active").length })}
         title={t("title")}
         actions={
-          <GoalDialog
-            accounts={goalAccounts}
-            baseCurrency={household.baseCurrency}
-          />
+          canWrite ? (
+            <GoalDialog
+              accounts={goalAccounts}
+              baseCurrency={household.baseCurrency}
+            />
+          ) : undefined
         }
       />
 
@@ -165,23 +169,25 @@ export default async function GoalsPage() {
                   </>
                 )}
 
-                <div className="mt-3">
-                  <GoalDialog
-                    goal={{
-                      id: goal.id,
-                      name: goal.name,
-                      targetCents: goal.targetCents,
-                      currency: goal.currency,
-                      deadline: goal.deadline,
-                      status: goal.status,
-                      note: goal.note,
-                      accountIds: goal.accountIds,
-                    }}
-                    accounts={goalAccounts}
-                    baseCurrency={household.baseCurrency}
-                    trigger="link"
-                  />
-                </div>
+                {canWrite ? (
+                  <div className="mt-3">
+                    <GoalDialog
+                      goal={{
+                        id: goal.id,
+                        name: goal.name,
+                        targetCents: goal.targetCents,
+                        currency: goal.currency,
+                        deadline: goal.deadline,
+                        status: goal.status,
+                        note: goal.note,
+                        accountIds: goal.accountIds,
+                      }}
+                      accounts={goalAccounts}
+                      baseCurrency={household.baseCurrency}
+                      trigger="link"
+                    />
+                  </div>
+                ) : null}
               </Card>
             );
           })}
@@ -259,13 +265,15 @@ export default async function GoalsPage() {
         <Card tone="accent" className="p-5">
           <div className="flex items-center justify-between gap-3">
             <h2 className="text-lg font-bold text-ink">{tInv("lastContributions")}</h2>
-            <ContributionForm
-              accounts={investments.map((investment) => ({
-                id: investment.account.id,
-                name: investment.account.name,
-                currency: investment.account.currency,
-              }))}
-            />
+            {canWrite ? (
+              <ContributionForm
+                accounts={investments.map((investment) => ({
+                  id: investment.account.id,
+                  name: investment.account.name,
+                  currency: investment.account.currency,
+                }))}
+              />
+            ) : null}
           </div>
 
           {contributions.length === 0 ? (

@@ -15,3 +15,6 @@ dist
 # Chiavi private (Enable Banking): mai nel repository
 /secrets/
 *.pem
+
+# Artefatti Expo generati alla root per errore
+.expo/

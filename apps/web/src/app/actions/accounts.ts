@@ -102,6 +102,8 @@ export async function deleteAccountAction(formData: FormData): Promise<void> {
   const accountId = String(formData.get("accountId") ?? "");
   if (accountId) await api.delete(`/accounts/${encodeURIComponent(accountId)}`);
   refresh();
+  // La pagina del conto eliminato non esiste piu: si torna ai conti, come nell'app.
+  redirect("/accounts");
 }
 
 /**

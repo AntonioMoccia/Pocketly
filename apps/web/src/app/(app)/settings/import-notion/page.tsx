@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireContext } from "@/lib/session";
-import { PageHeader } from "@/components/ui";
+import { Alert, PageHeader } from "@/components/ui";
 import { NotionImport } from "./notion-import";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +10,7 @@ export const metadata = { title: "Import da Notion" };
 export default async function ImportNotionPage() {
   const context = await requireContext();
   const t = await getTranslations("notion");
+  const tMobile = await getTranslations("mobile");
 
   return (
     <div className="max-w-3xl space-y-5">
@@ -19,7 +20,12 @@ export default async function ImportNotionPage() {
 
       <PageHeader title={t("title")} description={t("subtitle")} />
 
-      <NotionImport locale={context.locale} baseCurrency={context.household.baseCurrency} />
+      {/* Come nell'app: il viewer vede l'avviso e non legge ne importa file. */}
+      {context.role === "viewer" ? (
+        <Alert tone="warning">{tMobile("errors.forbidden")}</Alert>
+      ) : (
+        <NotionImport locale={context.locale} baseCurrency={context.household.baseCurrency} />
+      )}
     </div>
   );
 }

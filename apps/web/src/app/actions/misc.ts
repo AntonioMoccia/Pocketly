@@ -39,7 +39,9 @@ export async function saveGoalAction(
         note: formData.get("note") ?? "",
       });
 
-    const target = parseAmountToCents(String(formData.get("target") ?? ""), parsed.currency);
+    // Target vuoto: l'obiettivo resta "da impostare", come dice il suggerimento.
+    const targetText = String(formData.get("target") ?? "").trim();
+    const target = targetText === "" ? 0 : parseAmountToCents(targetText, parsed.currency);
     if (target === null || target < 0) {
       return { status: "error", messageKey: "balances.invalidAmount", fieldErrors: { target: "invalid" } };
     }
@@ -159,7 +161,8 @@ export async function saveTemplateAction(
   _previous: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  return runAction(async () => {
+  const creating = !formData.get("templateId");
+  const result = await runAction(async () => {
     const context = await requireWritableContext();
     const templateId = String(formData.get("templateId") ?? "") || undefined;
     const name = String(formData.get("name") ?? "").trim();
@@ -180,6 +183,9 @@ export async function saveTemplateAction(
     revalidatePath("/payday");
     return ok({ id });
   });
+  // Un modello nuovo si apre subito, come nell'app.
+  if (creating && result.status === "success" && result.id) redirect(`/templates/${result.id}`);
+  return result;
 }
 
 export async function deleteTemplateAction(formData: FormData): Promise<void> {
@@ -193,9 +199,15 @@ export async function deleteTemplateAction(formData: FormData): Promise<void> {
 export async function duplicateTemplateAction(formData: FormData): Promise<void> {
   await requireWritableContext();
   const templateId = String(formData.get("templateId") ?? "");
-  const name = String(formData.get("name") ?? "Copia");
-  if (templateId) await api.post(`/templates/${encodeURIComponent(templateId)}/duplicate`, { name });
+  const name = String(formData.get("name") ?? "Copia").slice(0, 80);
+  if (!templateId) return;
+  const { id } = await api.post<{ id: string }>(
+    `/templates/${encodeURIComponent(templateId)}/duplicate`,
+    { name },
+  );
   revalidatePath("/templates");
+  // La copia si apre subito, come nell'app: si duplica per cambiarla.
+  redirect(`/templates/${id}`);
 }
 
 // ---------------------------------------------------------------------------

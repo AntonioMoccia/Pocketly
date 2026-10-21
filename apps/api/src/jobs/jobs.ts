@@ -19,6 +19,8 @@ import { households } from "@api/db/schema";
 import { hasAnyRate, refreshRates } from "@api/data/fx";
 import { saveNetWorthSnapshot } from "@api/data/networth";
 import { detectTransfers, settleTransferTodos } from "@api/data/transactions";
+import { reconcileOpenIncomes } from "@api/data/payday";
+import { closePreviousMonthAll } from "@api/data/envelopes";
 import { markExpiredConnections, purgeStalePending, retryPendingRevocations } from "@api/data/bank";
 import { syncAllDue } from "@api/data/bank-sync";
 import { isBankEnabled } from "@api/bank";
@@ -28,6 +30,7 @@ const QUEUES = {
   snapshot: "net-worth-snapshot",
   transfers: "match-transfers",
   bankSync: "bank-sync",
+  monthClose: "month-close",
 } as const;
 
 let started: Promise<void> | null = null;
@@ -79,6 +82,7 @@ async function start(): Promise<void> {
     for (const row of rows) {
       matched += await detectTransfers(row.id);
       await settleTransferTodos(row.id);
+      await reconcileOpenIncomes(row.id);
     }
     console.log(`[jobs] ${matched} giroconti abbinati`);
   });
@@ -97,13 +101,22 @@ async function start(): Promise<void> {
     );
   });
 
+  await boss.work(QUEUES.monthClose, async () => {
+    const results = await closePreviousMonthAll();
+    const closed = results.filter((row) => !row.result.alreadyClosed).length;
+    console.log(`[jobs] mese chiuso per ${closed} household`);
+  });
+
   // I tassi BCE escono intorno alle 16:00 CET nei giorni feriali.
   await boss.schedule(QUEUES.fx, "30 16 * * 1-5", undefined, { tz: timezone });
   await boss.schedule(QUEUES.snapshot, "5 1 1 * *", undefined, { tz: timezone });
   await boss.schedule(QUEUES.transfers, "0 */6 * * *", undefined, { tz: timezone });
-  // Quattro giri al giorno: il massimo che molte banche ammettono senza
-  // l'utente presente. Un quarto d'ora dopo i giroconti, per non sovrapporsi.
-  await boss.schedule(QUEUES.bankSync, "15 */6 * * *", undefined, { tz: timezone });
+  // Ogni ora, ma ogni banca si aggiorna al massimo ogni ~6 ore (syncAllDue):
+  // cosi un turno perso col computer in stop si recupera al primo giro utile.
+  await boss.schedule(QUEUES.bankSync, "15 * * * *", undefined, { tz: timezone });
+  // Il giorno 1, dopo il primo sync della giornata: i movimenti di fine mese
+  // ci sono gia quando si calcolano avanzi e riporti.
+  await boss.schedule(QUEUES.monthClose, "30 6 1 * *", undefined, { tz: timezone });
 
   // Al primo avvio i cambi servono subito: senza, un saldo in valuta diversa
   // resterebbe fuori dai totali fino al giorno dopo.

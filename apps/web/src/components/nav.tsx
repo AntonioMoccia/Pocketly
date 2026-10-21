@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { cn } from "./ui";
 
 /**
- * Navigazione. Su desktop una colonna a sinistra con le sei sezioni, su
+ * Navigazione. Su desktop una colonna a sinistra con le sette sezioni, su
  * telefono una barra in basso con le cinque che si usano a mano: le
  * impostazioni stanno nel menu dell'utente, non occupano un pollice.
  */
@@ -21,6 +21,7 @@ const SECTIONS = [
 const DESKTOP_ORDER = [
   { href: "/", key: "overview", icon: "home" },
   { href: "/payday", key: "payday", icon: "payday" },
+  { href: "/budget", key: "budget", icon: "budget" },
   { href: "/accounts", key: "accounts", icon: "accounts" },
   { href: "/goals", key: "goals", icon: "goals" },
   { href: "/transactions", key: "transactions", icon: "transactions" },
@@ -163,6 +164,12 @@ function NavIcon({ name, size = 20 }: { name: string; size?: number }) {
       <>
         <path d="M7 20V5m0 0L4 8.5M7 5l3 3.5" />
         <path d="M17 4v15m0 0 3-3.5M17 19l-3-3.5" />
+      </>
+    ),
+    budget: (
+      <>
+        <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+        <path d="M7.5 15v-3M12 15V9M16.5 15v-5" />
       </>
     ),
     accounts: (

@@ -40,12 +40,15 @@ export function TemplateEditor({
   baseCurrency,
   locale,
   inline = false,
+  readOnly = false,
 }: {
   template?: TemplateData;
   envelopes: EnvelopeOption[];
   baseCurrency: string;
   locale: string;
   inline?: boolean;
+  /** Il viewer guarda il modello e prova la divisione, senza modificarlo. Come nell'app. */
+  readOnly?: boolean;
 }) {
   const t = useTranslations("templates");
   const tPayday = useTranslations("payday");
@@ -86,6 +89,7 @@ export function TemplateEditor({
     <form action={action} className="space-y-4">
       {template ? <input type="hidden" name="templateId" value={template.id} /> : null}
 
+      <fieldset disabled={readOnly} className="contents">
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label={tCommon("name")} htmlFor="template-name">
           <Input
@@ -120,28 +124,30 @@ export function TemplateEditor({
       <div>
         <div className="mb-2 flex items-center justify-between gap-3">
           <h3 className="font-bold text-ink">{t("lines")}</h3>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() =>
-              setLines((rows) => [
-                ...rows,
-                {
-                  id: crypto.randomUUID(),
-                  label: "",
-                  kind: "fixed",
-                  envelopeId: envelopes[0]?.id ?? null,
-                  amountCents: 0,
-                  percentBps: 0,
-                  percentBasis: "gross",
-                  priority: rows.length + 1,
-                },
-              ])
-            }
-          >
-            + {tPayday("addLine")}
-          </Button>
+          {readOnly ? null : (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                setLines((rows) => [
+                  ...rows,
+                  {
+                    id: crypto.randomUUID(),
+                    label: "",
+                    kind: "fixed",
+                    envelopeId: envelopes[0]?.id ?? null,
+                    amountCents: 0,
+                    percentBps: 0,
+                    percentBasis: "gross",
+                    priority: rows.length + 1,
+                  },
+                ])
+              }
+            >
+              + {tPayday("addLine")}
+            </Button>
+          )}
         </div>
 
         <ul className="space-y-2">
@@ -235,14 +241,16 @@ export function TemplateEditor({
                     </span>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => setLines((rows) => rows.filter((row) => row.id !== line.id))}
-                    className="rounded-lg px-1.5 py-1 text-ink-muted hover:text-critical"
-                    aria-label={tCommon("delete")}
-                  >
-                    ×
-                  </button>
+                  {readOnly ? null : (
+                    <button
+                      type="button"
+                      onClick={() => setLines((rows) => rows.filter((row) => row.id !== line.id))}
+                      className="rounded-lg px-1.5 py-1 text-ink-muted hover:text-critical"
+                      aria-label={tCommon("delete")}
+                    >
+                      ×
+                    </button>
+                  )}
                 </div>
 
                 <input type="hidden" name={`line.${index}.id`} value={line.id} />
@@ -259,6 +267,7 @@ export function TemplateEditor({
           })}
         </ul>
       </div>
+      </fieldset>
 
       <div className="rounded-card bg-surface-2 p-3.5">
         <Field label={t("preview")} htmlFor="template-preview" hint={t("previewHelp")}>
@@ -283,7 +292,7 @@ export function TemplateEditor({
         ) : null}
       </div>
 
-      {errors.length > 0 ? (
+      {errors.length > 0 && !readOnly ? (
         <p className="text-sm font-medium text-critical" role="alert">
           {t(`issues.${errors[0]!.code}`)}
         </p>
@@ -295,17 +304,24 @@ export function TemplateEditor({
             : tCommon("error")}
         </p>
       ) : null}
+      {state.status === "success" ? (
+        <p className="text-sm font-medium text-good" role="status">
+          {tCommon("saved")}
+        </p>
+      ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending || errors.length > 0}>
-          {pending ? tCommon("saving") : tCommon("save")}
-        </Button>
-        {!inline ? (
-          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
-            {tCommon("cancel")}
+      {readOnly ? null : (
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={pending || errors.length > 0}>
+            {pending ? tCommon("saving") : tCommon("save")}
           </Button>
-        ) : null}
-      </div>
+          {!inline ? (
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+              {tCommon("cancel")}
+            </Button>
+          ) : null}
+        </div>
+      )}
     </form>
   );
 

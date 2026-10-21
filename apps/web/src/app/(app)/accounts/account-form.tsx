@@ -29,6 +29,7 @@ export type AccountFormData = {
   parentId: string | null;
   isDefault?: boolean;
   institutionId: string | null;
+  ownerUserId?: string | null;
   note: string | null;
 };
 
@@ -52,6 +53,7 @@ export function AccountForm({
   const t = useTranslations("accounts");
   const tCommon = useTranslations("common");
   const tErrors = useTranslations("errors");
+  const tAll = useTranslations();
   const [state, action, pending] = useActionState(saveAccountAction, idleState);
   // Alla creazione si chiede da dove arriveranno saldo e movimenti.
   const [source, setSource] = useState<"manual" | "bank">("manual");
@@ -178,7 +180,7 @@ export function AccountForm({
 
         {members.length > 1 ? (
           <Field label={t("owner")} htmlFor="account-owner">
-            <Select id="account-owner" name="ownerUserId" defaultValue="">
+            <Select id="account-owner" name="ownerUserId" defaultValue={account?.ownerUserId ?? ""}>
               <option value="">{t("ownerShared")}</option>
               {members.map((member) => (
                 <option key={member.id} value={member.id}>
@@ -239,8 +241,8 @@ export function AccountForm({
 
         {state.status === "error" ? (
           <p className="text-sm font-medium text-critical" role="alert">
-            {state.messageKey?.startsWith("errors.") && tErrors.has(state.messageKey.slice(7))
-              ? tErrors(state.messageKey.slice(7))
+            {state.messageKey && tAll.has(state.messageKey)
+              ? tAll(state.messageKey)
               : tErrors("validation")}
           </p>
         ) : null}

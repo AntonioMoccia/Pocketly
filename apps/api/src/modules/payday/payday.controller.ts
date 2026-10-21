@@ -7,6 +7,7 @@
 import { Body, Controller, Delete, Get, NotFoundException, Param, Post, Put, Query } from "@nestjs/common";
 import { z } from "zod";
 import {
+  reconcileOpenIncomes,
   closePayday,
   createIncome,
   deleteIncome,
@@ -114,6 +115,9 @@ export class PaydayController {
       ctx.user.id,
     );
 
+    // Le righe che restano sullo stesso conto non chiedono bonifici: fatte subito.
+    await reconcileOpenIncomes(ctx.household.id, { close: false, incomeId: id });
+
     // La rapida chiude solo se il modello copre tutto l'importo: altrimenti
     // si apre il wizard, dove si vede cosa manca.
     if (parsed.quick) {
@@ -140,6 +144,7 @@ export class PaydayController {
       await updateIncome(ctx.household.id, id, { amount });
     }
     await replaceAllocations(ctx.household.id, id, lines);
+    await reconcileOpenIncomes(ctx.household.id, { close: false, incomeId: id });
     return { id };
   }
 

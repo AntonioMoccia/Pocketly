@@ -203,3 +203,35 @@ export function syncWindow(input: {
   if (dateFrom > input.today) dateFrom = input.today;
   return { dateFrom, strategy: "longest" };
 }
+
+/**
+ * Collegamento partito dall'app: il ritorno dalla banca arriva al sito (unico
+ * indirizzo registrato su Enable Banking), che deve poter rimandare all'app.
+ * Il rimando viaggia nello state, cosi il sito non ha bisogno di sessione ne
+ * di salvare nulla. Solo schemi dell'app, come per l'accesso: lo state non si
+ * presta a mandare il codice a un sito. Il codice da solo comunque non basta:
+ * per scambiarlo serve il token dell'app con cui e partito il collegamento.
+ */
+const APP_REDIRECT = /^(pocketly|exp|exps):\/\/[^\s]*$/i;
+const APP_STATE = /^app\.([A-Za-z0-9_-]{1,400})\.([A-Za-z0-9_-]+)$/;
+
+export function isAppRedirect(value: string): boolean {
+  return value.length <= 300 && APP_REDIRECT.test(value);
+}
+
+export function appBankState(appRedirect: string, random: string): string {
+  if (!isAppRedirect(appRedirect)) throw new Error("appRedirect non valido");
+  const encoded = btoa(appRedirect).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return `app.${encoded}.${random}`;
+}
+
+export function bankStateAppRedirect(state: string): string | null {
+  const match = APP_STATE.exec(state);
+  if (!match) return null;
+  try {
+    const decoded = atob(match[1]!.replace(/-/g, "+").replace(/_/g, "/"));
+    return isAppRedirect(decoded) ? decoded : null;
+  } catch {
+    return null;
+  }
+}

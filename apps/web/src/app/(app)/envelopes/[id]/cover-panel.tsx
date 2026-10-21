@@ -26,10 +26,13 @@ export function CoverPanel({
   envelope,
   options,
   locale,
+  embedded = false,
 }: {
   envelope: { id: string; name: string; overspentByCents: number; currency: string };
   options: Option[];
   locale: string;
+  /** Dentro una lista (pagina Budget): niente posizione fissa a lato. */
+  embedded?: boolean;
 }) {
   const t = useTranslations("envelopes");
   const tCommon = useTranslations("common");
@@ -53,7 +56,7 @@ export function CoverPanel({
   }
 
   return (
-    <Card className="border-2 border-accent p-5 lg:sticky lg:top-20">
+    <Card className={cn("border-2 border-accent p-5", !embedded && "lg:sticky lg:top-20")}>
       <h2 className="text-lg font-bold text-ink">
         {t("coverTitle", {
           amount: formatMoney(envelope.overspentByCents, envelope.currency, locale, { compact: true }),

@@ -5,6 +5,7 @@ import { getPayday } from "@/data/payday";
 import { listEnvelopes } from "@/data/envelopes";
 import { listAccounts } from "@/data/accounts";
 import { listTemplates } from "@/data/templates";
+import { listBankConnections } from "@/data/bank";
 import { formatDate, today } from "@pocketly/domain/date";
 import { PaydayWizard } from "./wizard";
 
@@ -25,11 +26,30 @@ export default async function PaydayDetailPage({
   const payday = await getPayday(id);
   if (!payday) notFound();
 
-  const [envelopes, accounts, templates] = await Promise.all([
+  const [envelopes, accounts, templates, connections] = await Promise.all([
     listEnvelopes(),
     listAccounts(),
     listTemplates(),
+    listBankConnections(),
   ]);
+
+  // Il passo Saldi serve solo per i conti che non si aggiornano dalla banca.
+  const linked = new Set(
+    connections.flatMap((connection) =>
+      connection.accounts.flatMap((bankAccount) => (bankAccount.accountId ? [bankAccount.accountId] : [])),
+    ),
+  );
+  const accountRow = new Map(accounts.map((account) => [account.id, account]));
+  const fromBank = (accountId: string) => {
+    const account = accountRow.get(accountId);
+    if (linked.has(accountId)) return true;
+    return Boolean(account?.parentId && (account.isDefault || account.virtual) && linked.has(account.parentId));
+  };
+  const envelopeAccount = new Map(envelopes.map((envelope) => [envelope.id, envelope.accountId]));
+  const needsBalances = payday.allocations.some((line) => {
+    const accountId = line.envelopeId ? envelopeAccount.get(line.envelopeId) : undefined;
+    return accountId ? !fromBank(accountId) : false;
+  });
 
   const byId = new Map(accounts.map((account) => [account.id, account]));
 
@@ -47,6 +67,8 @@ export default async function PaydayDetailPage({
       })}
       dateLabel={formatDate(payday.date, context.locale)}
       templateName={templates.find((template) => template.id === payday.templateId)?.name ?? null}
+      needsBalances={needsBalances}
+      canWrite={context.role !== "viewer"}
       payday={{
         id: payday.id,
         date: payday.date,

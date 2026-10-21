@@ -8,7 +8,9 @@
  */
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { bankStateAppRedirect } from "@pocketly/domain/bank";
 import { api, ApiError } from "@/lib/api";
+import { appRedirect } from "@/lib/app-connect";
 
 const RETURN_COOKIE = "pocketly_bank_return";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,6 +21,14 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const code = params.get("code");
   const state = params.get("state");
+
+  // Partito dall'app: si gira tutto all'app, che completa col suo token.
+  const appTarget = state ? bankStateAppRedirect(state) : null;
+  if (appTarget) {
+    redirect(
+      appRedirect(appTarget, params.get("error") || !code ? { error: "denied" } : { code, state: state! }),
+    );
+  }
 
   if (params.get("error") || !code || !state) {
     redirect("/accounts/bank/new?error=denied");

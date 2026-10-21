@@ -25,6 +25,7 @@ import {
   pocketDot,
 } from "@/components/ui";
 import { GroupedPicker } from "@/components/grouped-picker";
+import { ConfirmButton } from "@/components/confirm-button";
 import { BalancesPanel, type BalanceAccount } from "../../accounts/balances-panel";
 import { computeAllocation, type AllocationLineInput } from "@pocketly/domain/allocation";
 import { formatMoney, parseAmountToCents, toMajor } from "@pocketly/domain/money";
@@ -65,7 +66,6 @@ export type PaydayView = {
   lines: Line[];
 };
 
-const STEPS = [1, 2, 3, 4] as const;
 
 export function PaydayWizard({
   step,
@@ -77,6 +77,8 @@ export function PaydayWizard({
   title,
   dateLabel,
   templateName = null,
+  needsBalances = true,
+  canWrite = true,
 }: {
   step: number;
   payday: PaydayView;
@@ -88,23 +90,32 @@ export function PaydayWizard({
   dateLabel: string;
   /** Nome del modello applicato, per il titolo del passo 2. */
   templateName?: string | null;
+  /** Il passo Saldi serve solo se la ripartizione tocca conti aggiornati a mano. */
+  needsBalances?: boolean;
+  /** Il viewer guarda soltanto: niente modifiche, spunte, chiusura. Come nell'app. */
+  canWrite?: boolean;
 }) {
   const t = useTranslations("payday");
-  const current = Math.min(4, Math.max(1, step));
+  const tCommon = useTranslations("common");
+  // Passi: Ripartizione e Bonifici; Saldi solo se serve. L'entrata si
+  // corregge dentro la ripartizione, non ha piu un passo a se.
+  const steps = needsBalances ? [2, 3, 4] : [2, 3];
+  const current = steps.includes(step) ? step : 2;
+  const position = steps.indexOf(current) + 1;
 
   return (
     <div className="space-y-5">
       <header>
         <p className="text-sm text-ink-muted">
-          {t("stepOf", { current, total: 4 })} · {dateLabel}
+          {t("stepOf", { current: position, total: steps.length })} · {dateLabel}
         </p>
         <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
           {current === 2 ? t("headline") : title}
         </h1>
       </header>
 
-      <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {STEPS.map((number) => {
+      <ol className={cn("grid gap-2", steps.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
+        {steps.map((number, index) => {
           const done = number < current;
           const active = number === current;
           return (
@@ -131,10 +142,10 @@ export function PaydayWizard({
                         : "bg-surface-1 text-ink-muted",
                   )}
                 >
-                  {done ? "✓" : number}
+                  {done ? "✓" : index + 1}
                 </span>
                 <span className="min-w-0">
-                  <span className="block text-xs text-ink-muted">{t("stepLabel", { number })}</span>
+                  <span className="block text-xs text-ink-muted">{t("stepLabel", { number: index + 1 })}</span>
                   <span className="block truncate text-sm font-semibold text-ink">
                     {t(`step${number}`)}
                   </span>
@@ -145,114 +156,47 @@ export function PaydayWizard({
         })}
       </ol>
 
-      {current === 1 ? (
-        <IncomeStep payday={payday} accounts={accounts} locale={locale} />
-      ) : current === 2 ? (
-        <AllocationStep
+      {current === 2 ? (
+        <>
+          <AllocationStep
+            payday={payday}
+            envelopes={envelopes}
+            accounts={accounts}
+            locale={locale}
+            templateName={templateName}
+            canWrite={canWrite}
+          />
+          {payday.closed || !canWrite ? null : (
+            <ConfirmButton
+              action={deleteIncomeAction}
+              label={t("deleteIncome")}
+              question={tCommon("deleteQuestion")}
+              confirmLabel={tCommon("delete")}
+              cancelLabel={tCommon("cancel")}
+            >
+              <input type="hidden" name="incomeId" value={payday.id} />
+            </ConfirmButton>
+          )}
+        </>
+      ) : current === 3 ? (
+        <TransfersStep
           payday={payday}
           envelopes={envelopes}
+          locale={locale}
+          // Senza il passo Saldi la chiusura sta qui, sotto la checklist.
+          last={!needsBalances}
+          canWrite={canWrite}
+        />
+      ) : (
+        <BalancesStep
+          payday={payday}
           accounts={accounts}
           locale={locale}
-          templateName={templateName}
+          today={today}
+          canWrite={canWrite}
         />
-      ) : current === 3 ? (
-        <TransfersStep payday={payday} envelopes={envelopes} locale={locale} />
-      ) : (
-        <BalancesStep payday={payday} accounts={accounts} locale={locale} today={today} />
       )}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Passo 1 — entrata
-// ---------------------------------------------------------------------------
-
-function IncomeStep({
-  payday,
-  accounts,
-  locale,
-}: {
-  payday: PaydayView;
-  accounts: BalanceAccount[];
-  locale: string;
-}) {
-  const t = useTranslations("payday");
-  const tCommon = useTranslations("common");
-  const [state, action, pending] = useActionState(saveAllocationsAction, idleState);
-
-  return (
-    <Card className="max-w-lg p-5">
-      <form action={action} className="space-y-4">
-        <input type="hidden" name="incomeId" value={payday.id} />
-        {payday.lines.map((line, index) => (
-          <HiddenLine key={line.id} line={line} index={index} currency={payday.currency} locale={locale} />
-        ))}
-
-        <Field label={t("incomeAmount")} htmlFor="income-amount">
-          <AmountInput
-            id="income-amount"
-            name="amount"
-            defaultValue={plainAmount(payday.amountCents, payday.currency, locale)}
-          />
-        </Field>
-
-        <p className="text-sm text-ink-secondary">{t("amountChangeHint")}</p>
-
-        {state.status === "error" ? (
-          <p className="text-sm font-medium text-critical">{t("invalidAmount")}</p>
-        ) : null}
-
-        <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={pending}>
-            {pending ? tCommon("saving") : tCommon("save")}
-          </Button>
-          <Link
-            href={`/payday/${payday.id}?step=2`}
-            className="inline-flex h-11 items-center rounded-full bg-surface-2 px-5 font-semibold text-ink"
-          >
-            {t("goToAllocation")}
-          </Link>
-        </div>
-      </form>
-
-      <form action={deleteIncomeAction} className="mt-6 border-t border-border pt-4">
-        <input type="hidden" name="incomeId" value={payday.id} />
-        <Button type="submit" variant="ghost" size="sm" className="text-critical">
-          {t("deleteIncome")}
-        </Button>
-      </form>
-    </Card>
-  );
-}
-
-/** Le righe non modificate vanno rispedite, altrimenti il salvataggio le perde. */
-function HiddenLine({
-  line,
-  index,
-  currency,
-  locale,
-}: {
-  line: Line;
-  index: number;
-  currency: string;
-  locale: string;
-}) {
-  return (
-    <>
-      <input type="hidden" name={`line.${index}.id`} value={line.id} />
-      <input type="hidden" name={`line.${index}.label`} value={line.label} />
-      <input type="hidden" name={`line.${index}.kind`} value={line.kind} />
-      <input type="hidden" name={`line.${index}.envelopeId`} value={line.envelopeId ?? ""} />
-      <input
-        type="hidden"
-        name={`line.${index}.amount`}
-        value={plainAmount(line.plannedCents, currency, locale)}
-      />
-      <input type="hidden" name={`line.${index}.percent`} value={line.percentBps / 100} />
-      <input type="hidden" name={`line.${index}.percentBasis`} value={line.percentBasis} />
-      <input type="hidden" name={`line.${index}.priority`} value={line.priority} />
-    </>
   );
 }
 
@@ -266,18 +210,26 @@ function AllocationStep({
   accounts,
   locale,
   templateName,
+  canWrite,
 }: {
   payday: PaydayView;
   envelopes: Envelope[];
   accounts: BalanceAccount[];
   locale: string;
   templateName: string | null;
+  canWrite: boolean;
 }) {
   const t = useTranslations("payday");
   const tCommon = useTranslations("common");
   const [state, action, pending] = useActionState(saveAllocationsAction, idleState);
+  // Chiusa, o per un viewer, la ripartizione si guarda soltanto.
+  const readOnly = payday.closed || !canWrite;
 
   const [lines, setLines] = useState<Line[]>(payday.lines);
+  // L'importo si corregge qui: "resto" e "da assegnare" lo seguono a ogni tasto.
+  const [amountText, setAmountText] = useState(plainAmount(payday.amountCents, payday.currency, locale));
+  const parsedAmount = parseAmountToCents(amountText, payday.currency);
+  const incomeCents = parsedAmount !== null && parsedAmount > 0 ? parsedAmount : payday.amountCents;
   const envelopeById = useMemo(
     () => new Map(envelopes.map((envelope) => [envelope.id, envelope])),
     [envelopes],
@@ -296,8 +248,8 @@ function AllocationStep({
       percentBasis: line.percentBasis,
       priority: line.priority,
     }));
-    return computeAllocation(payday.amountCents, inputs);
-  }, [lines, payday.amountCents]);
+    return computeAllocation(incomeCents, inputs);
+  }, [lines, incomeCents]);
 
   const unassigned = plan.unassignedCents;
 
@@ -332,9 +284,11 @@ function AllocationStep({
           <h2 className="text-lg font-bold text-ink">
             {templateName ? t("templateTitle", { name: templateName }) : t("linesTitle")}
           </h2>
-          <Button type="button" variant="secondary" size="sm" onClick={addLine}>
-            + {t("addLine")}
-          </Button>
+          {readOnly ? null : (
+            <Button type="button" variant="secondary" size="sm" onClick={addLine}>
+              + {t("addLine")}
+            </Button>
+          )}
         </div>
 
         <div className="hidden grid-cols-[minmax(0,1.3fr)_minmax(0,1.7fr)_7rem_auto] gap-3 px-2 pb-2 text-xs font-semibold text-ink-muted sm:grid">
@@ -344,6 +298,8 @@ function AllocationStep({
           <span className="text-right">{tCommon("amount")}</span>
         </div>
 
+        {/* Chiusa o per un viewer, la ripartizione si guarda soltanto: l'API rifiuta le modifiche. */}
+        <fieldset disabled={readOnly} className="contents">
         <ul className="space-y-2">
           {lines.map((line, index) => {
             const planned =
@@ -444,14 +400,16 @@ function AllocationStep({
                     />
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => setLines((rows) => rows.filter((row) => row.id !== line.id))}
-                    className="rounded-lg px-1.5 py-1 text-ink-muted hover:text-critical"
-                    aria-label={tCommon("delete")}
-                  >
-                    ×
-                  </button>
+                  {readOnly ? null : (
+                    <button
+                      type="button"
+                      onClick={() => setLines((rows) => rows.filter((row) => row.id !== line.id))}
+                      className="rounded-lg px-1.5 py-1 text-ink-muted hover:text-critical"
+                      aria-label={tCommon("delete")}
+                    >
+                      ×
+                    </button>
+                  )}
                 </div>
 
                 <input type="hidden" name={`line.${index}.id`} value={line.id} />
@@ -472,6 +430,7 @@ function AllocationStep({
             );
           })}
         </ul>
+        </fieldset>
 
         {lines.length === 0 ? (
           <p className="py-6 text-center text-sm text-ink-muted">{t("noLines")}</p>
@@ -481,12 +440,26 @@ function AllocationStep({
       <div className="space-y-4 lg:sticky lg:top-20">
         <Card className="p-5">
           <dl className="space-y-2 text-sm">
-            <div className="flex justify-between gap-3">
-              <dt className="text-ink-secondary">{t("income")}</dt>
-              <dd className="tabular font-semibold text-ink">
-                {formatMoney(payday.amountCents, payday.currency, locale, { compact: true })}
+            <div className="flex items-center justify-between gap-3">
+              <dt className="text-ink-secondary">
+                <label htmlFor="income-amount">{t("income")}</label>
+              </dt>
+              <dd>
+                {/* L'importo si corregge qui: la riga "resto" si ricalcola. */}
+                <AmountInput
+                  id="income-amount"
+                  name="amount"
+                  value={amountText}
+                  onChange={(event) => setAmountText(event.target.value)}
+                  disabled={readOnly}
+                  aria-invalid={parsedAmount === null || parsedAmount <= 0}
+                  className="h-9 w-32"
+                />
               </dd>
             </div>
+            {readOnly ? null : (
+              <p className="text-xs text-ink-muted">{t("amountChangeHint")}</p>
+            )}
             <div className="flex justify-between gap-3">
               <dt className="text-ink-secondary">{t("assigned")}</dt>
               <dd className="tabular font-semibold text-ink">
@@ -527,15 +500,33 @@ function AllocationStep({
             </p>
           ) : null}
 
-          <Button type="submit" name="next" value="3" size="lg" className="mt-4 w-full" disabled={pending}>
-            {pending ? tCommon("saving") : t("goToTransfers")}
-          </Button>
-          <Button type="submit" variant="ghost" className="mt-1 w-full" disabled={pending}>
-            {tCommon("save")}
-          </Button>
+          {readOnly ? (
+            <Link
+              href={`/payday/${payday.id}?step=3`}
+              className="mt-4 flex h-12 w-full items-center justify-center rounded-full bg-accent font-semibold text-white hover:bg-accent-hover"
+            >
+              {t("goToTransfers")}
+            </Link>
+          ) : (
+            <>
+              <Button type="submit" name="next" value="3" size="lg" className="mt-4 w-full" disabled={pending}>
+                {pending ? tCommon("saving") : t("goToTransfers")}
+              </Button>
+              <Button type="submit" variant="ghost" className="mt-1 w-full" disabled={pending}>
+                {tCommon("save")}
+              </Button>
+            </>
+          )}
         </Card>
 
-        <TransferSummary payday={payday} lines={lines} envelopes={envelopes} accounts={accounts} locale={locale} />
+        <TransferSummary
+          payday={payday}
+          amountCents={incomeCents}
+          lines={lines}
+          envelopes={envelopes}
+          accounts={accounts}
+          locale={locale}
+        />
       </div>
     </form>
   );
@@ -547,12 +538,15 @@ function AllocationStep({
  */
 function TransferSummary({
   payday,
+  amountCents,
   lines,
   envelopes,
   accounts,
   locale,
 }: {
   payday: PaydayView;
+  /** L'importo come lo sta scrivendo l'utente. */
+  amountCents: number;
   lines: Line[];
   envelopes: Envelope[];
   accounts: BalanceAccount[];
@@ -573,7 +567,7 @@ function TransferSummary({
   };
 
   const plan = computeAllocation(
-    payday.amountCents,
+    amountCents,
     lines.map((line) => ({
       id: line.id,
       label: line.label,
@@ -627,10 +621,15 @@ function TransfersStep({
   payday,
   envelopes,
   locale,
+  last,
+  canWrite,
 }: {
   payday: PaydayView;
   envelopes: Envelope[];
   locale: string;
+  /** Senza il passo Saldi questo e l'ultimo: qui si chiude. */
+  last: boolean;
+  canWrite: boolean;
 }) {
   const t = useTranslations("payday");
   const envelopeById = new Map(envelopes.map((envelope) => [envelope.id, envelope]));
@@ -644,13 +643,15 @@ function TransfersStep({
             <h2 className="text-lg font-bold text-ink">{t("checklist")}</h2>
             <p className="mt-0.5 text-sm text-ink-secondary">{t("checklistHelp")}</p>
           </div>
-          <form action={markAllDoneAction}>
-            <input type="hidden" name="incomeId" value={payday.id} />
-            <input type="hidden" name="done" value={pending > 0 ? "true" : "false"} />
-            <Button type="submit" variant="secondary" size="sm">
-              {pending > 0 ? t("markAllDone") : t("unmarkAll")}
-            </Button>
-          </form>
+          {canWrite ? (
+            <form action={markAllDoneAction}>
+              <input type="hidden" name="incomeId" value={payday.id} />
+              <input type="hidden" name="done" value={pending > 0 ? "true" : "false"} />
+              <Button type="submit" variant="secondary" size="sm">
+                {pending > 0 ? t("markAllDone") : t("unmarkAll")}
+              </Button>
+            </form>
+          ) : null}
         </div>
 
         <ul className="divide-y divide-border">
@@ -666,11 +667,13 @@ function TransfersStep({
                     <input type="hidden" name="done" value={line.done ? "false" : "true"} />
                     <button
                       type="submit"
+                      // Il viewer vede le spunte ma non le cambia.
+                      disabled={!canWrite}
                       className={cn(
                         "flex size-6 shrink-0 items-center justify-center rounded-full border-2 transition-colors",
                         line.done
                           ? "border-good bg-good text-white"
-                          : "border-border-strong text-transparent hover:border-accent",
+                          : "border-border-strong text-transparent enabled:hover:border-accent",
                       )}
                       aria-label={line.done ? t("markUndone") : t("markDone")}
                     >
@@ -696,25 +699,33 @@ function TransfersStep({
         </ul>
       </Card>
 
-      <Card className="p-5 lg:sticky lg:top-20">
-        <p className="text-sm text-ink-secondary">{t("transfersDone")}</p>
-        <p className="tabular mt-1 text-3xl font-extrabold text-ink">
-          {payday.lines.filter((line) => line.done).length} /{" "}
-          {payday.lines.filter((line) => line.plannedCents !== 0).length}
-        </p>
-        <Link
-          href={`/payday/${payday.id}?step=4`}
-          className="mt-4 flex h-12 w-full items-center justify-center rounded-full bg-accent font-semibold text-white hover:bg-accent-hover"
-        >
-          {t("goToBalances")}
-        </Link>
-        <Link
-          href={`/payday/${payday.id}?step=2`}
-          className="mt-2 flex h-11 w-full items-center justify-center rounded-full bg-surface-2 font-semibold text-ink"
-        >
-          {t("backToAllocation")}
-        </Link>
-      </Card>
+      <div className="space-y-4 lg:sticky lg:top-20">
+        <Card className="p-5">
+          <p className="text-sm text-ink-secondary">{t("transfersDone")}</p>
+          <p className="tabular mt-1 text-3xl font-extrabold text-ink">
+            {payday.lines.filter((line) => line.done).length} /{" "}
+            {payday.lines.filter((line) => line.plannedCents !== 0).length}
+          </p>
+          {last ? null : (
+            <Link
+              href={`/payday/${payday.id}?step=4`}
+              className="mt-4 flex h-12 w-full items-center justify-center rounded-full bg-accent font-semibold text-white hover:bg-accent-hover"
+            >
+              {t("goToBalances")}
+            </Link>
+          )}
+          <Link
+            href={`/payday/${payday.id}?step=2`}
+            className={cn(
+              "flex h-11 w-full items-center justify-center rounded-full bg-surface-2 font-semibold text-ink",
+              last ? "mt-4" : "mt-2",
+            )}
+          >
+            {t("backToAllocation")}
+          </Link>
+        </Card>
+        {last ? <CloseCard payday={payday} locale={locale} canWrite={canWrite} /> : null}
+      </div>
     </div>
   );
 }
@@ -728,11 +739,52 @@ function BalancesStep({
   accounts,
   locale,
   today,
+  canWrite,
 }: {
   payday: PaydayView;
   accounts: BalanceAccount[];
   locale: string;
   today: string;
+  canWrite: boolean;
+}) {
+  const t = useTranslations("payday");
+  const tCommon = useTranslations("common");
+
+  return (
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
+      {canWrite ? (
+        <div className="space-y-4">
+          <p className="text-sm text-ink-secondary">{t("balancesStep")}</p>
+          <BalancesPanel compact accounts={accounts} locale={locale} today={today} />
+        </div>
+      ) : null}
+
+      <div className="space-y-2 lg:sticky lg:top-20">
+        <CloseCard payday={payday} locale={locale} canWrite={canWrite} />
+        {/* Come nell'app: dall'ultimo passo si torna ai bonifici. */}
+        <Link
+          href={`/payday/${payday.id}?step=3`}
+          className="flex h-11 w-full items-center justify-center rounded-full font-semibold text-ink hover:bg-surface-2"
+        >
+          {tCommon("back")}
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+/** Chiusura e riapertura: nell'ultimo passo, Saldi se c'e, altrimenti Bonifici. */
+function CloseCard({
+  payday,
+  locale,
+  className,
+  canWrite,
+}: {
+  payday: PaydayView;
+  locale: string;
+  className?: string;
+  /** Il viewer vede lo stato, senza chiudere ne riaprire. */
+  canWrite: boolean;
 }) {
   const t = useTranslations("payday");
   const [state, action, pending] = useActionState(closePaydayAction, idleState);
@@ -740,52 +792,49 @@ function BalancesStep({
   const blocked = payday.lines.filter((line) => line.plannedCents !== 0 && !line.done).length;
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
-      <div className="space-y-4">
-        <p className="text-sm text-ink-secondary">{t("balancesStep")}</p>
-        <BalancesPanel compact accounts={accounts} locale={locale} today={today} />
-      </div>
-
-      <Card className="p-5 lg:sticky lg:top-20">
-        {payday.closed ? (
-          <>
-            <Badge tone="good">{t("closed")}</Badge>
-            <p className="mt-3 text-sm text-ink-secondary">{t("closedDesc")}</p>
+    <Card className={cn("p-5", className)}>
+      {payday.closed ? (
+        <>
+          <Badge tone="good">{t("closed")}</Badge>
+          <p className="mt-3 text-sm text-ink-secondary">{t("closedDesc")}</p>
+          {canWrite ? (
             <form action={reopenPaydayAction} className="mt-4">
               <input type="hidden" name="incomeId" value={payday.id} />
               <Button type="submit" variant="outline" className="w-full">
                 {t("reopen")}
               </Button>
             </form>
-          </>
-        ) : (
-          <form action={action}>
-            <input type="hidden" name="incomeId" value={payday.id} />
+          ) : null}
+        </>
+      ) : (
+        <form action={action}>
+          <input type="hidden" name="incomeId" value={payday.id} />
 
-            <p className="text-sm text-ink-secondary">{t("unassigned")}</p>
-            <p
-              className={cn(
-                "tabular mt-1 text-3xl font-extrabold",
-                payday.unassignedCents === 0 ? "text-good" : "text-critical",
-              )}
-            >
-              {formatMoney(payday.unassignedCents, payday.currency, locale, { compact: true })}
+          <p className="text-sm text-ink-secondary">{t("unassigned")}</p>
+          <p
+            className={cn(
+              "tabular mt-1 text-3xl font-extrabold",
+              payday.unassignedCents === 0 ? "text-good" : "text-critical",
+            )}
+          >
+            {formatMoney(payday.unassignedCents, payday.currency, locale, { compact: true })}
+          </p>
+
+          {blocked > 0 ? (
+            <p className="mt-3 text-sm text-ink-secondary">
+              {t("reasonNotDone", { count: blocked })}
             </p>
+          ) : null}
 
-            {blocked > 0 ? (
-              <p className="mt-3 text-sm text-ink-secondary">
-                {t("reasonNotDone", { count: blocked })}
-              </p>
-            ) : null}
+          {state.status === "error" ? (
+            <p className="mt-3 text-sm font-medium text-critical" role="alert">
+              {state.messageKey === "payday.mustBeZero"
+                ? t("mustBeZero")
+                : t("reasonNotDone", { count: blocked })}
+            </p>
+          ) : null}
 
-            {state.status === "error" ? (
-              <p className="mt-3 text-sm font-medium text-critical" role="alert">
-                {state.messageKey === "payday.mustBeZero"
-                  ? t("mustBeZero")
-                  : t("reasonNotDone", { count: blocked })}
-              </p>
-            ) : null}
-
+          {canWrite ? (
             <Button
               type="submit"
               size="lg"
@@ -794,14 +843,14 @@ function BalancesStep({
             >
               {pending ? t("closing") : t("close")}
             </Button>
+          ) : null}
 
-            {!payday.canClose ? (
-              <p className="mt-2 text-center text-xs text-ink-muted">{t("closeBlocked")}</p>
-            ) : null}
-          </form>
-        )}
-      </Card>
-    </div>
+          {canWrite && !payday.canClose ? (
+            <p className="mt-2 text-center text-xs text-ink-muted">{t("closeBlocked")}</p>
+          ) : null}
+        </form>
+      )}
+    </Card>
   );
 }
 
