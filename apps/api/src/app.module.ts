@@ -3,6 +3,7 @@ import { APP_GUARD } from "@nestjs/core";
 import { AccessGuard } from "./common/guards";
 import { JobsService } from "./jobs.service";
 import { HealthController } from "./modules/health.controller";
+import { CronController } from "./modules/cron.controller";
 import { MeController } from "./modules/me.controller";
 import { TodoController } from "./modules/todo.controller";
 import { AuthController } from "./modules/auth/auth.controller";
@@ -40,6 +41,7 @@ import { BankModule } from "./modules/bank/bank.module";
   ],
   controllers: [
     HealthController,
+    CronController,
     MeController,
     TodoController,
     AuthController,

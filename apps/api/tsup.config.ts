@@ -10,7 +10,8 @@ import { defineConfig } from "tsup";
  * restano fuori.
  */
 export default defineConfig({
-  entry: { main: "src/main.ts" },
+  // main: server per Docker e sviluppo; serverless: handler per Vercel.
+  entry: { main: "src/main.ts", serverless: "src/serverless.ts" },
   format: ["esm"],
   platform: "node",
   target: "node22",

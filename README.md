@@ -35,6 +35,12 @@ invito (`SIGNUP=invite`, impostazione predefinita).
 L'onboarding in tre passi chiede household e valuta base, i conti con il saldo
 di oggi, e come dividere l'entrata. Da lì sei operativo.
 
+### In alternativa: Vercel
+
+Se non vuoi gestire un server, API e sito girano anche come due progetti
+Vercel con un Postgres gestito (Neon). Istruzioni in
+[`docs/deploy-vercel.md`](docs/deploy-vercel.md).
+
 ### Aggiornare
 
 ```bash

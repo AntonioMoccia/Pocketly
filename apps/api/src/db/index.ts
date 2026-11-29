@@ -21,6 +21,9 @@ function createClient() {
     max: Number(process.env.DATABASE_POOL_MAX ?? 10),
     idle_timeout: 20,
     connect_timeout: 15,
+    // Dietro un connection pooler in modalita transazione (Neon, PgBouncer) le
+    // prepared statement non sopravvivono tra una query e l'altra.
+    prepare: process.env.DATABASE_PREPARE !== "false",
     // Gli importi sono bigint in Postgres ma interi sicuri in JS: li leggiamo
     // come number, non come BigInt, cosi attraversano i confini di React.
     types: {
