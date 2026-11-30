@@ -5,9 +5,11 @@
  * lasciare a meta e riprendere dal telefono. La regola che non si piega e
  * quella di chiusura: "da assegnare" a 0 e ogni riga spuntata.
  */
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@api/db";
 import { allocations, envelopes, households, incomeEvents, transactions } from "@api/db/schema";
+import { addDays, today } from "@pocketly/domain/date";
+import { MATCH_DAYS, uniquePairs } from "@pocketly/domain/matching";
 import {
   canClosePayday,
   computeAllocation,
@@ -17,10 +19,11 @@ import {
 import { isValidCurrency } from "@pocketly/domain/money";
 import { CannotCloseError, DomainError } from "@pocketly/domain/errors";
 import type { IncomeKind } from "@pocketly/domain/income";
-import { reconcileAllocations } from "@pocketly/domain/reconcile";
+import { assignSources, reconcileAllocations, type ReconcileAccount } from "@pocketly/domain/reconcile";
 import { listAccounts } from "./accounts";
 import { saveNetWorthSnapshot } from "./networth";
 import { templateLines } from "./templates";
+import { accountHomes, mergeManualDuplicates } from "./transactions";
 
 export type IncomeInput = {
   date: string;
@@ -33,7 +36,12 @@ export type IncomeInput = {
   note: string | null;
   /** Movimento importato da cui nasce la ripartizione, se c'e. */
   transactionId?: string | null;
+  /** Piu entrate ripartite insieme, anche su conti diversi. */
+  transactionIds?: string[];
 };
+
+/** Un conto da cui arrivano soldi dell'entrata, con quanto ne arriva. */
+export type PaydaySource = { accountId: string; amountCents: number; count: number };
 
 export type PaydayAllocation = {
   id: string;
@@ -46,7 +54,11 @@ export type PaydayAllocation = {
   priority: number;
   percentBps: number;
   percentBasis: "gross" | "remaining";
+  /** Conto da cui partono i soldi; null = il conto dell'entrata. */
+  sourceAccountId: string | null;
 };
+
+export type AllocationSaveLine = AllocationLineInput & { sourceAccountId?: string | null };
 
 export type Payday = {
   id: string;
@@ -60,6 +72,8 @@ export type Payday = {
   note: string | null;
   closedAt: Date | null;
   createdAt: Date;
+  /** Conti da cui arrivano i movimenti legati; piu di uno = entrate accorpate. */
+  sources: PaydaySource[];
   allocations: PaydayAllocation[];
   plan: AllocationPlan;
   /** Somma degli importi effettivi dove indicati, altrimenti dei previsti. */
@@ -83,8 +97,11 @@ export async function createIncome(
 
   const lines = input.templateId ? await templateLines(input.templateId) : [];
   const plan = computeAllocation(input.amount, lines);
+  const transactionIds = [
+    ...new Set([input.transactionId, ...(input.transactionIds ?? [])].filter((id): id is string => !!id)),
+  ];
 
-  return db.transaction(async (tx) => {
+  const incomeId = await db.transaction(async (tx) => {
     const [income] = await tx
       .insert(incomeEvents)
       .values({
@@ -101,20 +118,20 @@ export async function createIncome(
       .returning({ id: incomeEvents.id });
     if (!income) throw new DomainError("validation");
 
-    // Il movimento resta legato all'entrata: in lista risulta gia ripartito.
-    if (input.transactionId) {
+    // I movimenti restano legati all'entrata: in lista risultano gia ripartiti.
+    if (transactionIds.length > 0) {
       const linked = await tx
         .update(transactions)
         .set({ incomeEventId: income.id })
         .where(
           and(
-            eq(transactions.id, input.transactionId),
+            inArray(transactions.id, transactionIds),
             eq(transactions.householdId, householdId),
             isNull(transactions.incomeEventId),
           ),
         )
         .returning({ id: transactions.id });
-      if (linked.length === 0) throw new DomainError("alreadySplit");
+      if (linked.length !== transactionIds.length) throw new DomainError("alreadySplit");
     }
 
     if (plan.lines.length > 0) {
@@ -134,6 +151,12 @@ export async function createIncome(
     }
     return income.id;
   });
+
+  // Scritta a mano prima che la banca la legga: se l'accredito c'e gia, si
+  // lega subito, cosi non torna tra le entrate da ripartire.
+  if (transactionIds.length === 0) await linkIncomeCredits(householdId);
+  else await fillSources(householdId, incomeId);
+  return incomeId;
 }
 
 export async function getPayday(householdId: string, incomeId: string): Promise<Payday | null> {
@@ -161,7 +184,9 @@ export async function getPayday(householdId: string, incomeId: string): Promise<
     priority: row.priority,
     percentBps: row.percentBps,
     percentBasis: row.percentBasis,
+    sourceAccountId: row.sourceAccountId,
   }));
+  const sources = await incomeSources(incomeId);
 
   // Il piano si ricalcola dalle righe salvate: la riga "resto" resta coerente
   // anche se l'importo dell'entrata viene corretto dopo.
@@ -179,6 +204,7 @@ export async function getPayday(householdId: string, incomeId: string): Promise<
     note: income.note,
     closedAt: income.closedAt,
     createdAt: income.createdAt,
+    sources,
     allocations: items.map((item) => ({
       ...item,
       plannedCents: plan.lines.find((line) => line.id === item.id)?.plannedCents ?? item.plannedCents,
@@ -287,7 +313,7 @@ export async function updateIncome(
 export async function replaceAllocations(
   householdId: string,
   incomeId: string,
-  lines: AllocationLineInput[],
+  lines: AllocationSaveLine[],
 ): Promise<void> {
   const [income] = await db
     .select({ id: incomeEvents.id, amount: incomeEvents.amount, closedAt: incomeEvents.closedAt })
@@ -298,11 +324,19 @@ export async function replaceAllocations(
   if (income.closedAt) throw new DomainError("alreadyClosed");
 
   const plan = computeAllocation(income.amount, lines);
+  // Il conto di partenza si sceglie solo tra quelli da cui arrivano i soldi.
+  const sourceIds = new Set((await incomeSources(incomeId)).map((source) => source.accountId));
+  const givenSource = new Map(lines.map((line) => [line.id, line.sourceAccountId]));
 
   await db.transaction(async (tx) => {
     // Le spunte gia date si conservano: si riconoscono dall'id della riga.
     const previous = await tx
-      .select({ id: allocations.id, done: allocations.done, actual: allocations.actual })
+      .select({
+        id: allocations.id,
+        done: allocations.done,
+        actual: allocations.actual,
+        sourceAccountId: allocations.sourceAccountId,
+      })
       .from(allocations)
       .where(eq(allocations.incomeEventId, incomeId));
     const previousById = new Map(previous.map((row) => [row.id, row]));
@@ -313,6 +347,8 @@ export async function replaceAllocations(
     await tx.insert(allocations).values(
       plan.lines.map((line, index) => {
         const before = previousById.get(line.id);
+        const given = givenSource.get(line.id);
+        const source = given !== undefined ? given : (before?.sourceAccountId ?? null);
         return {
           householdId,
           incomeEventId: incomeId,
@@ -325,10 +361,82 @@ export async function replaceAllocations(
           priority: line.priority === 0 ? index : line.priority,
           percentBps: line.percentBps,
           percentBasis: line.percentBasis,
+          sourceAccountId: source && sourceIds.has(source) ? source : null,
         };
       }),
     );
   });
+  await fillSources(householdId, incomeId);
+}
+
+/** Da quali conti arrivano i soldi dei movimenti legati all'entrata. */
+async function incomeSources(incomeId: string): Promise<PaydaySource[]> {
+  const rows = await db
+    .select({
+      accountId: transactions.accountId,
+      amount: sql<number>`sum(${transactions.amount})`,
+      count: sql<number>`count(*)`,
+    })
+    .from(transactions)
+    .where(and(eq(transactions.incomeEventId, incomeId), sql`${transactions.amount} > 0`))
+    .groupBy(transactions.accountId);
+  return rows
+    .map((row) => ({ accountId: row.accountId, amountCents: Number(row.amount), count: Number(row.count) }))
+    .sort((a, b) => b.amountCents - a.amountCents);
+}
+
+function reconcileAccounts(rows: Awaited<ReturnType<typeof listAccounts>>): ReconcileAccount[] {
+  return rows.map((account) => ({
+    id: account.id,
+    parentId: account.parentId,
+    isDefault: account.isDefault,
+    virtual: account.virtual,
+  }));
+}
+
+/**
+ * Con entrate accorpate da piu conti, ogni riga senza conto di partenza ne
+ * riceve uno: prima la stessa banca della destinazione, poi il conto a cui
+ * resta di piu. Con un solo conto non serve: si parte da quello dell'entrata.
+ */
+export async function fillSources(householdId: string, incomeId: string): Promise<void> {
+  const sources = await incomeSources(incomeId);
+  if (sources.length < 2) return;
+
+  const rows = await db
+    .select({
+      id: allocations.id,
+      planned: allocations.planned,
+      sourceAccountId: allocations.sourceAccountId,
+      accountId: envelopes.accountId,
+    })
+    .from(allocations)
+    .innerJoin(envelopes, eq(envelopes.id, allocations.envelopeId))
+    .where(eq(allocations.incomeEventId, incomeId));
+  const missing = rows.filter((row) => !row.sourceAccountId);
+  if (missing.length === 0) return;
+
+  // Quello gia assegnato a mano consuma la sua parte del conto.
+  const left = sources.map((source) => ({
+    accountId: source.accountId,
+    amountCents:
+      source.amountCents -
+      rows
+        .filter((row) => row.sourceAccountId === source.accountId)
+        .reduce((total, row) => total + row.planned, 0),
+  }));
+  const accounts = reconcileAccounts(await listAccounts(householdId, { includeArchived: true }));
+  const chosen = assignSources(
+    missing.map((row) => ({ id: row.id, accountId: row.accountId, plannedCents: row.planned })),
+    left,
+    accounts,
+  );
+  for (const [allocationId, accountId] of chosen) {
+    await db
+      .update(allocations)
+      .set({ sourceAccountId: accountId })
+      .where(and(eq(allocations.id, allocationId), eq(allocations.householdId, householdId)));
+  }
 }
 
 export async function setAllocationDone(
@@ -424,13 +532,7 @@ export async function reconcileOpenIncomes(
     );
   if (open.length === 0) return { ticked: 0, closed: 0 };
 
-  const accountRows = await listAccounts(householdId, { includeArchived: true });
-  const accounts = accountRows.map((account) => ({
-    id: account.id,
-    parentId: account.parentId,
-    isDefault: account.isDefault,
-    virtual: account.virtual,
-  }));
+  const accounts = reconcileAccounts(await listAccounts(householdId, { includeArchived: true }));
 
   const pending = await db
     .select({
@@ -438,6 +540,7 @@ export async function reconcileOpenIncomes(
       incomeEventId: allocations.incomeEventId,
       planned: allocations.planned,
       accountId: envelopes.accountId,
+      sourceAccountId: allocations.sourceAccountId,
     })
     .from(allocations)
     .innerJoin(envelopes, eq(envelopes.id, allocations.envelopeId))
@@ -483,7 +586,12 @@ export async function reconcileOpenIncomes(
       accounts,
       lines: pending
         .filter((line) => line.incomeEventId === income.id)
-        .map((line) => ({ id: line.id, accountId: line.accountId, plannedCents: line.planned })),
+        .map((line) => ({
+          id: line.id,
+          accountId: line.accountId,
+          plannedCents: line.planned,
+          sourceAccountId: line.sourceAccountId,
+        })),
       credits,
       usedTransactionIds: used,
     });
@@ -518,4 +626,72 @@ export async function reconcileOpenIncomes(
     if (closed > 0) await saveNetWorthSnapshot(householdId, household?.baseCurrency.trim() ?? "EUR");
   }
   return { ticked, closed };
+}
+
+/** Quanto indietro guardare per legare un'entrata scritta a mano all'accredito. */
+const LINK_LOOKBACK_DAYS = 90;
+
+/**
+ * Lega le entrate scritte a mano (senza movimento) all'accredito che la banca
+ * o un import leggono dopo: stesso conto, stesso importo, date vicine. Senza,
+ * lo stesso stipendio tornerebbe tra le entrate da ripartire.
+ */
+export async function linkIncomeCredits(householdId: string): Promise<number> {
+  const since = addDays(today(), -LINK_LOOKBACK_DAYS);
+  const open = await db
+    .select({ id: incomeEvents.id, accountId: incomeEvents.accountId, date: incomeEvents.date, amount: incomeEvents.amount })
+    .from(incomeEvents)
+    .where(
+      and(
+        eq(incomeEvents.householdId, householdId),
+        isNotNull(incomeEvents.accountId),
+        gte(incomeEvents.date, since),
+        sql`not exists (select 1 from ${transactions} where ${transactions.incomeEventId} = ${incomeEvents.id})`,
+      ),
+    );
+  if (open.length === 0) return 0;
+
+  const credits = await db
+    .select({ id: transactions.id, accountId: transactions.accountId, date: transactions.bookedDate, amount: transactions.amount })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.householdId, householdId),
+        gt(transactions.amount, 0),
+        isNull(transactions.incomeEventId),
+        isNull(transactions.transferGroupId),
+        eq(transactions.ignored, false),
+        ne(transactions.kind, "transfer"),
+        gte(transactions.bookedDate, addDays(since, -MATCH_DAYS)),
+      ),
+    );
+
+  const homes = await accountHomes(householdId);
+  const home = (accountId: string) => homes.get(accountId) ?? accountId;
+  const pairs = uniquePairs(
+    open.map((row) => ({ id: row.id, home: home(row.accountId!), date: row.date, amount: row.amount })),
+    credits.map((row) => ({ id: row.id, home: home(row.accountId), date: row.date, amount: row.amount })),
+  );
+
+  let linked = 0;
+  for (const [incomeId, transactionId] of pairs) {
+    const updated = await db
+      .update(transactions)
+      .set({ incomeEventId: incomeId })
+      .where(and(eq(transactions.id, transactionId), isNull(transactions.incomeEventId)))
+      .returning({ id: transactions.id });
+    linked += updated.length;
+  }
+  return linked;
+}
+
+/**
+ * Dopo un import o un sync: le spese e le entrate scritte a mano si fondono
+ * con le righe della banca, e le entrate ripartite a mano trovano il loro
+ * accredito.
+ */
+export async function matchManualEntries(householdId: string): Promise<{ merged: number; linked: number }> {
+  const merged = await mergeManualDuplicates(householdId);
+  const linked = await linkIncomeCredits(householdId);
+  return { merged, linked };
 }

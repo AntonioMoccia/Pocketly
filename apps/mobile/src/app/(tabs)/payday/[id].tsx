@@ -358,6 +358,8 @@ function AllocationStep({
         label: "",
         kind: "fixed",
         envelopeId: envelopes[0]?.id ?? null,
+        // Da quale conto partono i soldi: lo sceglie l'app.
+        sourceAccountId: null,
         plannedCents: 0,
         actualCents: null,
         done: false,

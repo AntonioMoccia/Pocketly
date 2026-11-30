@@ -8,7 +8,9 @@ import { listMembers } from "@/data/household";
  * sessione e all'onboarding chi non ha ancora un household.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const context = await requireContext();
+  // Il ritorno all'onboarding lo decide ogni pagina: le impostazioni restano
+  // raggiungibili anche senza conti, per importare da Notion o da un backup.
+  const context = await requireContext({ allowSetup: true });
   const members = await listMembers();
 
   return (

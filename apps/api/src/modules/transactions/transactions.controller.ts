@@ -10,6 +10,7 @@ import {
   applyRulesToPending,
   categorizationRate,
   categorizeTransaction,
+  createManualTransaction,
   createRule,
   deleteRule,
   deleteTransaction,
@@ -21,11 +22,13 @@ import {
   ruleSuggestionFor,
   setTransactionIgnored,
   setTransferTodoDone,
+  transactionExists,
   uncategorizedCount,
 } from "@api/data/transactions";
 import { Ctx, Writable } from "../../common/guards";
 import type { RequestContext } from "../../common/context";
-import { isoDate, nullableId } from "../../common/schemas";
+import { cents, isoDate, nullableId } from "../../common/schemas";
+import { matchManualEntries } from "@api/data/payday";
 
 const kind = z.enum(["expense", "income", "transfer"]);
 const flag = z
@@ -39,6 +42,7 @@ const listQuery = z.object({
   envelopeId: z.string().trim().min(1).optional(),
   categoryId: z.string().trim().min(1).optional(),
   uncategorized: flag,
+  toSplit: flag,
   kind: kind.optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });
@@ -55,8 +59,34 @@ const categorizeSchema = z.object({
   createRule: z.boolean().optional(),
 });
 
+const manualSchema = z.object({
+  accountId: z.string().trim().min(1),
+  date: isoDate,
+  amount: cents.refine((value) => value !== 0, "Importo a zero"),
+  description: z.string().trim().min(1).max(200),
+  categoryId: nullableId,
+  envelopeId: z.string().trim().nullable().optional().transform((value) =>
+    value === undefined ? undefined : value ? value : null,
+  ),
+  note: z.string().trim().max(500).nullish().transform((value) => value || null),
+});
+
 @Controller()
 export class TransactionsController {
+  /**
+   * Movimento scritto a mano. Se la banca lo aveva gia letto, i due si
+   * fondono subito: `merged` lo dice al frontend.
+   */
+  @Writable()
+  @Post("transactions")
+  async create(@Ctx() ctx: RequestContext, @Body() body: unknown) {
+    const input = manualSchema.parse(body);
+    const id = await createManualTransaction(ctx.household.id, input);
+    await matchManualEntries(ctx.household.id);
+    const merged = !(await transactionExists(ctx.household.id, id));
+    return { id, merged };
+  }
+
   @Get("transactions")
   list(@Ctx() ctx: RequestContext, @Query() query: unknown) {
     return listTransactions(ctx.household.id, listQuery.parse(query));

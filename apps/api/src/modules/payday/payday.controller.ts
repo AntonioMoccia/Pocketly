@@ -37,6 +37,8 @@ const incomeSchema = z.object({
   note: z.string().trim().max(500).nullish(),
   /** Movimento in entrata da cui parte la ripartizione. */
   transactionId: nullableId.optional(),
+  /** Piu entrate ripartite insieme, anche arrivate su conti diversi. */
+  transactionIds: z.array(z.string().uuid()).max(20).optional(),
   /**
    * Ripartizione rapida: applica il modello, spunta le righe e chiude, senza
    * passare dal wizard. Pensata per le entrate piccole, come una vendita.
@@ -55,6 +57,8 @@ const lineSchema = z.object({
   percentBps: z.number().int(),
   percentBasis: z.enum(["gross", "remaining"]),
   priority: z.number().int(),
+  /** Conto da cui partono i soldi della riga; null = sceglie l'app. */
+  sourceAccountId: nullableId.optional(),
 });
 
 const allocationsSchema = z.object({
@@ -111,6 +115,7 @@ export class PaydayController {
         templateId,
         note: parsed.note ?? null,
         transactionId: parsed.transactionId ?? null,
+        transactionIds: parsed.transactionIds,
       },
       ctx.user.id,
     );

@@ -15,8 +15,8 @@ import { addDays, today } from "@pocketly/domain/date";
 import { listAccounts } from "./accounts";
 import { saveBalances } from "./balances";
 import { totalsByEnvelope } from "./envelopes";
-import { reconcileOpenIncomes } from "./payday";
-import { applyRulesToPending, detectTransfers } from "./transactions";
+import { linkIncomeCredits, reconcileOpenIncomes } from "./payday";
+import { applyRulesToPending, detectTransfers, mergeManualDuplicates } from "./transactions";
 import { requireProvider } from "./bank";
 
 export type SyncOutcome = "ok" | "rate_limited" | "expired" | "error" | "skipped";
@@ -189,8 +189,13 @@ function logSyncError(connectionId: string, error: unknown): void {
 }
 
 async function afterImport(householdId: string): Promise<void> {
+  // Prima si fondono le righe scritte a mano con quelle appena lette; le
+  // entrate ripartite a mano trovano l'accredito dopo i giroconti, cosi un
+  // giroconto non passa per uno stipendio.
+  await mergeManualDuplicates(householdId);
   await detectTransfers(householdId);
   await applyRulesToPending(householdId);
+  await linkIncomeCredits(householdId);
   // I bonifici della ripartizione arrivati in banca si spuntano da soli.
   await reconcileOpenIncomes(householdId);
 }

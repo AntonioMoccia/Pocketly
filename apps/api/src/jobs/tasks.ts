@@ -9,8 +9,8 @@ import { db } from "@api/db";
 import { households } from "@api/db/schema";
 import { refreshRates } from "@api/data/fx";
 import { saveNetWorthSnapshot } from "@api/data/networth";
-import { detectTransfers, settleTransferTodos } from "@api/data/transactions";
-import { reconcileOpenIncomes } from "@api/data/payday";
+import { detectTransfers, mergeManualDuplicates, settleTransferTodos } from "@api/data/transactions";
+import { linkIncomeCredits, reconcileOpenIncomes } from "@api/data/payday";
 import { closePreviousMonthAll } from "@api/data/envelopes";
 import { markExpiredConnections, purgeStalePending, retryPendingRevocations } from "@api/data/bank";
 import { syncAllDue } from "@api/data/bank-sync";
@@ -44,8 +44,10 @@ export const TASKS: Record<TaskName, () => Promise<string>> = {
     const rows = await db.select({ id: households.id }).from(households);
     let matched = 0;
     for (const row of rows) {
+      await mergeManualDuplicates(row.id);
       matched += await detectTransfers(row.id);
       await settleTransferTodos(row.id);
+      await linkIncomeCredits(row.id);
       await reconcileOpenIncomes(row.id);
     }
     return `${matched} giroconti abbinati`;

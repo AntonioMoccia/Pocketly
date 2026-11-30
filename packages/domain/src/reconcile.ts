@@ -17,7 +17,13 @@ export type ReconcileAccount = {
   virtual: boolean;
 };
 
-export type ReconcileLine = { id: string; accountId: string; plannedCents: number };
+export type ReconcileLine = {
+  id: string;
+  accountId: string;
+  plannedCents: number;
+  /** Conto da cui partono i soldi, se diverso da quello dell'entrata. */
+  sourceAccountId?: string | null;
+};
 
 export type ReconcileCredit = { id: string; accountId: string; amountCents: number; date: IsoDate };
 
@@ -47,7 +53,8 @@ export function reconcileAllocations(input: {
 
   for (const line of input.lines) {
     if (line.plannedCents <= 0) continue;
-    if (sourceHome && moneyHome(line.accountId, accounts) === sourceHome) {
+    const from = line.sourceAccountId ? moneyHome(line.sourceAccountId, accounts) : sourceHome;
+    if (from && moneyHome(line.accountId, accounts) === from) {
       out.push({ allocationId: line.id, transactionId: null });
       continue;
     }
@@ -66,6 +73,53 @@ export function reconcileAllocations(input: {
       used.add(match.id);
       out.push({ allocationId: line.id, transactionId: match.id });
     }
+  }
+  return out;
+}
+
+export type IncomeSource = { accountId: string; amountCents: number };
+
+/**
+ * Da quale conto partono i soldi di ogni riga, quando l'entrata e fatta di
+ * piu accrediti su conti diversi (uno stipendio su BPER e una vendita su
+ * Revolut ripartiti insieme).
+ *
+ * Prima le righe che vanno nella stessa banca da cui arrivano soldi: al piu
+ * uno spostamento interno, nessun bonifico. Poi le altre, dalla piu grande, dal conto a cui resta
+ * di piu. Ogni scelta si cambia a mano nella ripartizione.
+ */
+export function assignSources(
+  lines: ReconcileLine[],
+  sources: IncomeSource[],
+  accountList: ReconcileAccount[],
+): Map<string, string> {
+  const accounts = new Map(accountList.map((account) => [account.id, account]));
+  const remaining = new Map<string, number>();
+  for (const source of sources) {
+    remaining.set(source.accountId, (remaining.get(source.accountId) ?? 0) + source.amountCents);
+  }
+  const out = new Map<string, string>();
+  if (remaining.size === 0) return out;
+
+  // La banca di un conto: un Pocket di Revolut si riempie dal saldo di Revolut
+  // con uno spostamento interno, non con un bonifico da un'altra banca.
+  const bank = (accountId: string) => accounts.get(accountId)?.parentId ?? accountId;
+  const bankOfSource = new Map([...remaining.keys()].map((id) => [bank(id), id]));
+  const rest: ReconcileLine[] = [];
+  for (const line of lines) {
+    const source = bankOfSource.get(bank(line.accountId));
+    if (source && line.plannedCents > 0) {
+      out.set(line.id, source);
+      remaining.set(source, (remaining.get(source) ?? 0) - line.plannedCents);
+    } else {
+      rest.push(line);
+    }
+  }
+  for (const line of [...rest].sort((a, b) => b.plannedCents - a.plannedCents || a.id.localeCompare(b.id))) {
+    const [best] = [...remaining.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    if (!best) break;
+    out.set(line.id, best[0]);
+    remaining.set(best[0], best[1] - Math.max(0, line.plannedCents));
   }
   return out;
 }

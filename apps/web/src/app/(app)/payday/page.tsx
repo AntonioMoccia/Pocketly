@@ -33,10 +33,11 @@ export default async function PaydayPage({
 }: {
   /**
    * `transaction`: ripartisci un movimento in entrata importato.
+   * `transactions`: piu entrate da ripartire insieme, separate da virgola.
    * `pocket`: ripartisci il saldo accumulato in un Pocket.
    * `split`: conferma di una ripartizione rapida appena chiusa.
    */
-  searchParams: Promise<{ transaction?: string; pocket?: string; split?: string }>;
+  searchParams: Promise<{ transaction?: string; transactions?: string; pocket?: string; split?: string }>;
 }) {
   const context = await requireContext();
   const t = await getTranslations("payday");
@@ -45,29 +46,60 @@ export default async function PaydayPage({
   const canWrite = context.role !== "viewer";
   const query = await searchParams;
 
-  const [open, incomes, templates, accounts, transaction] = await Promise.all([
+  const transactionIds = [
+    ...new Set(
+      [query.transaction, ...(query.transactions?.split(",") ?? [])]
+        .map((id) => id?.trim())
+        .filter((id): id is string => !!id),
+    ),
+  ].slice(0, 20);
+
+  const [open, incomes, templates, accounts, fetched] = await Promise.all([
     openPayday(),
     listIncomes(),
     listTemplates(),
     listAccounts(),
-    query.transaction ? getTransaction(query.transaction) : Promise.resolve(null),
+    Promise.all(transactionIds.map((id) => getTransaction(id))),
   ]);
 
+  // Solo entrate nella valuta di casa, non ancora ripartite.
+  const chosen = fetched.filter(
+    (row): row is NonNullable<typeof row> =>
+      !!row && row.amount > 0 && !row.incomeEventId && row.currency.trim() === household.baseCurrency,
+  );
   // Un movimento gia ripartito porta alla sua ripartizione, non a un doppione.
-  if (transaction?.incomeEventId) redirect(`/payday/${transaction.incomeEventId}`);
+  const alreadySplit = fetched.find((row) => row?.incomeEventId);
+  if (chosen.length === 0 && alreadySplit?.incomeEventId) redirect(`/payday/${alreadySplit.incomeEventId}`);
 
   const accountById = new Map(accounts.map((account) => [account.id, account]));
   const pocket = query.pocket ? accountById.get(query.pocket) : undefined;
 
   let prefill: StartPrefill | undefined;
-  if (transaction && transaction.amount > 0) {
+  if (chosen.length > 0) {
+    // Piu entrate insieme: l'importo e la somma, il conto quello che ne riceve
+    // di piu, la data la piu recente.
+    const largest = [...chosen].sort((a, b) => b.amount - a.amount)[0]!;
+    const total = chosen.reduce((sum, row) => sum + row.amount, 0);
     prefill = {
-      amount: String(toMajor(transaction.amount, transaction.currency)),
-      date: transaction.date,
-      accountId: transaction.accountId,
-      kind: guessIncomeKind(transaction.categoryName),
-      note: transaction.description.slice(0, 200),
-      transactionId: transaction.id,
+      amount: String(toMajor(total, household.baseCurrency)),
+      date: chosen.reduce((latest, row) => (row.date > latest ? row.date : latest), chosen[0]!.date),
+      accountId: largest.accountId,
+      kind: guessIncomeKind(largest.categoryName),
+      note: chosen
+        .map((row) => row.description)
+        .join(" + ")
+        .slice(0, 200),
+      transactionIds: chosen.map((row) => row.id),
+      items:
+        chosen.length > 1
+          ? chosen.map((row) => ({
+              id: row.id,
+              label: row.description,
+              amount: formatMoney(row.amount, row.currency, locale),
+              account: row.accountName,
+            }))
+          : undefined,
+      totalLabel: formatMoney(total, household.baseCurrency, locale),
     };
   } else if (pocket && pocket.balanceCents > 0) {
     prefill = {
@@ -76,7 +108,7 @@ export default async function PaydayPage({
       accountId: pocket.id,
       kind: "other",
       note: t("fromPocketNote", { name: pocket.name }),
-      transactionId: null,
+      transactionIds: [],
     };
   }
 
@@ -125,11 +157,20 @@ export default async function PaydayPage({
         </Card>
       ) : null}
 
-      {canWrite ? (
+      {canWrite && accounts.length === 0 ? (
+        // Senza conti la ripartizione non ha dove mandare i soldi.
+        <Card className="p-5">
+          <EmptyState
+            title={t("noAccountsTitle")}
+            description={t("noAccountsDesc")}
+            action={<LinkButton href="/accounts/new">{t("noAccountsAction")}</LinkButton>}
+          />
+        </Card>
+      ) : canWrite ? (
         <div id="start">
           <StartPaydayForm
             // Cambiando origine il modulo riparte dai nuovi valori.
-            key={query.transaction ?? query.pocket ?? "new"}
+            key={transactionIds.join(",") || query.pocket || "new"}
             today={today()}
             baseCurrency={household.baseCurrency}
             prefill={prefill}

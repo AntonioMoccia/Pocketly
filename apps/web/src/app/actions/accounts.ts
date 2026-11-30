@@ -156,3 +156,110 @@ export async function saveBalancesAction(
   });
 }
 
+
+type AccountRow = {
+  id: string;
+  parentId: string | null;
+  isDefault: boolean;
+  category: string;
+  currency: string;
+  liquid: boolean;
+  institutionId: string | null;
+  ownerUserId: string | null;
+};
+
+type EnvelopeRow = { id: string; name: string; kind: "real" | "virtual"; accountId: string; color: number };
+
+/** Un colore stabile dal nome, come fa l'API per i Pocket nati da un conto. */
+function colorOf(name: string): number {
+  let sum = 0;
+  for (const char of name) sum += char.codePointAt(0) ?? 0;
+  return sum % 7;
+}
+
+/**
+ * Nuovo Pocket sotto un conto, con una scelta sola che conta: dove stanno i
+ * soldi.
+ *  - in banca: esiste anche nella banca, ha un saldo suo (un conto figlio);
+ *  - nell'app: una parte del saldo principale del conto, il disponibile lo
+ *    calcola l'app da assegnato e spese (una busta virtuale).
+ * In entrambi i casi si sceglie cosa fare degli avanzi a fine mese.
+ */
+export async function createPocketAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  let created: string | null = null;
+  const result = await runAction(async () => {
+    await requireWritableContext();
+    const parentId = String(formData.get("parentId") ?? "");
+    const name = String(formData.get("name") ?? "").trim();
+    if (!name) return { status: "error", messageKey: "errors.validation", fieldErrors: { name: "required" } };
+    const where = formData.get("where") === "bank" ? "bank" : "app";
+    const leftoverPolicy = formData.get("leftoverPolicy") === "sweep" ? "sweep" : "accumulate";
+    const sweepToEnvelopeId = leftoverPolicy === "sweep" ? nullableId.parse(formData.get("sweepToEnvelopeId") ?? "") : null;
+    if (leftoverPolicy === "sweep" && !sweepToEnvelopeId) {
+      return { status: "error", messageKey: "accounts.sweepTargetRequired", fieldErrors: { sweepToEnvelopeId: "required" } };
+    }
+
+    const accounts = await api.get<AccountRow[]>("/accounts");
+    const parent = accounts.find((account) => account.id === parentId && !account.parentId);
+    if (!parent) return fail("errors.accountNotFound");
+
+    if (where === "app") {
+      // Vive nel saldo principale del conto: e li che stanno i soldi non
+      // spostati in un Pocket della banca.
+      const main = accounts.find((account) => account.parentId === parent.id && account.isDefault);
+      const { id } = await api.post<{ id: string }>("/envelopes", {
+        name,
+        kind: "virtual",
+        accountId: main?.id ?? parent.id,
+        leftoverPolicy,
+        sweepToEnvelopeId,
+        color: colorOf(name),
+      });
+      created = `/envelopes/${id}`;
+    } else {
+      const balanceText = String(formData.get("initialBalance") ?? "").trim();
+      const amount = balanceText === "" ? null : parseAmountToCents(balanceText, parent.currency);
+      if (balanceText !== "" && amount === null) {
+        return { status: "error", messageKey: "balances.invalidAmount", fieldErrors: { initialBalance: "invalid" } };
+      }
+      const { id } = await api.post<{ id: string }>("/accounts", {
+        name,
+        type: "pocket",
+        category: parent.category,
+        currency: parent.currency.trim(),
+        liquid: parent.liquid,
+        parentId: parent.id,
+        institutionId: parent.institutionId,
+        ownerUserId: parent.ownerUserId,
+        note: null,
+        defaultPocketName: (await getTranslations("accounts"))("defaultPocketName"),
+        initialBalance: amount,
+      });
+      // Il Pocket in banca nasce con la sua busta: gli avanzi si scelgono li.
+      if (leftoverPolicy === "sweep") {
+        const envelopes = await api.get<EnvelopeRow[]>("/envelopes");
+        const envelope = envelopes.find((row) => row.kind === "real" && row.accountId === id);
+        if (envelope) {
+          await api.put(`/envelopes/${encodeURIComponent(envelope.id)}`, {
+            name: envelope.name,
+            kind: envelope.kind,
+            accountId: envelope.accountId,
+            leftoverPolicy,
+            sweepToEnvelopeId,
+            color: envelope.color,
+          });
+        }
+      }
+      created = `/accounts/${id}`;
+    }
+    refresh();
+    revalidatePath("/budget");
+    revalidatePath("/transactions");
+    return ok();
+  });
+  if (result.status === "success" && created) redirect(created);
+  return result;
+}
