@@ -67,7 +67,7 @@ export default async function NewBankConnectionPage({
           <p className="font-semibold text-ink">{t("notConfiguredTitle")}</p>
           <p>{t("notConfiguredDesc")}</p>
           <pre className="overflow-x-auto rounded-xl bg-surface-2 p-3 text-xs text-ink">
-            {"ENABLE_BANKING_APP_ID=...\nENABLE_BANKING_PRIVATE_KEY=/percorso/chiave.pem"}
+            {"ENABLE_BANKING_APP_ID=...\nENABLE_BANKING_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----..."}
           </pre>
         </Card>
       ) : context.role !== "owner" ? (

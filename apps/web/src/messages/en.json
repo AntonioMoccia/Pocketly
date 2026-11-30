@@ -987,7 +987,7 @@
       "generic": "Connection failed: try again."
     },
     "notConfiguredTitle": "Bank connection not configured",
-    "notConfiguredDesc": "This installation needs an Enable Banking application: create it in their Control Panel, add the application ID and the private key path to the .env file and restart.",
+    "notConfiguredDesc": "This installation needs an Enable Banking application: create it in their Control Panel, then set the application ID and the private key and restart. On Vercel the key is the text of the .pem file, from -----BEGIN to -----END; with Docker it can be the file path.",
     "ownerOnly": "Only the household owner can connect a bank.",
     "privacyNote": "Consent usually lasts 180 days and can be revoked at any time, here or at your bank. Bank credentials never go through Pocketly.",
     "searchBank": "Search your bank",
