@@ -24,7 +24,7 @@ const incomeSchema = z.object({
   kind: z.enum(INCOME_KINDS),
   accountId: nullableId,
   templateId: nullableId,
-  transactionId: nullableId,
+  transactionIds: z.array(z.string().uuid()).max(20),
   note: z.string().trim().max(500).optional(),
 });
 
@@ -42,7 +42,8 @@ export async function startPaydayAction(
       kind: formData.get("kind") ?? "salary",
       accountId: formData.get("accountId") ?? "",
       templateId: formData.get("templateId") ?? "",
-      transactionId: formData.get("transactionId") ?? "",
+      // Uno o piu movimenti in entrata, anche su conti diversi.
+      transactionIds: formData.getAll("transactionIds").map(String).filter(Boolean),
       note: formData.get("note") ?? "",
     });
     // Il pulsante premuto decide: "Ripartisci subito" o il wizard.
@@ -62,7 +63,7 @@ export async function startPaydayAction(
       kind: parsed.kind,
       accountId: parsed.accountId,
       templateId: parsed.templateId,
-      transactionId: parsed.transactionId,
+      transactionIds: parsed.transactionIds,
       // "none" e una scelta esplicita: righe libere, nessun modello automatico.
       skipTemplate: formData.get("templateId") === "none",
       note: parsed.note ?? null,
@@ -92,10 +93,13 @@ const lineSchema = z.object({
   percent: z.string(),
   percentBasis: z.enum(["gross", "remaining"]),
   priority: z.coerce.number().int(),
+  sourceAccountId: z.string().uuid().or(z.literal("")).optional(),
 });
 
+type SaveLine = AllocationLineInput & { sourceAccountId?: string | null };
+
 /** Legge le righe dal form: ogni riga arriva come `line.<i>.<campo>`. */
-function readLines(formData: FormData, currency: string): AllocationLineInput[] {
+function readLines(formData: FormData, currency: string): SaveLine[] {
   const byIndex = new Map<string, Record<string, string>>();
   for (const [key, value] of formData.entries()) {
     if (!key.startsWith("line.") || typeof value !== "string") continue;
@@ -106,7 +110,7 @@ function readLines(formData: FormData, currency: string): AllocationLineInput[] 
     byIndex.set(index, row);
   }
 
-  const lines: AllocationLineInput[] = [];
+  const lines: SaveLine[] = [];
   for (const [index, row] of byIndex) {
     const parsed = lineSchema.safeParse({
       id: row.id ?? crypto.randomUUID(),
@@ -117,6 +121,7 @@ function readLines(formData: FormData, currency: string): AllocationLineInput[] 
       percent: row.percent ?? "0",
       percentBasis: row.percentBasis ?? "gross",
       priority: row.priority ?? index,
+      sourceAccountId: row.sourceAccountId,
     });
     if (!parsed.success) continue;
 
@@ -137,6 +142,10 @@ function readLines(formData: FormData, currency: string): AllocationLineInput[] 
       percentBps,
       percentBasis: parsed.data.percentBasis,
       priority: parsed.data.priority,
+      // Assente: resta la scelta di prima. Vuoto: sceglie l'app.
+      ...(parsed.data.sourceAccountId === undefined
+        ? {}
+        : { sourceAccountId: parsed.data.sourceAccountId || null }),
     });
   }
 

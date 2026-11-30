@@ -19,6 +19,9 @@ import { ACCOUNT_CATEGORIES } from "@pocketly/domain/networth";
 
 const TYPES = ["checking", "savings", "pocket", "investment", "cash", "other"] as const;
 
+/** Liquido si ricava dalla categoria: investimenti e capitale vincolato no. */
+const liquidFor = (category: string) => category !== "investments" && category !== "guaranteed_capital";
+
 export type AccountFormData = {
   id?: string;
   name: string;
@@ -69,6 +72,11 @@ export function AccountForm({
   const isContainer = editing && !account?.parentId;
   const parentLocked = isContainer || Boolean(account?.isDefault);
 
+  const [category, setCategory] = useState(account?.category ?? (parentId ? "pocket" : "operational"));
+  // Segue la categoria finche non lo si tocca a mano.
+  const [liquid, setLiquid] = useState(account?.liquid ?? liquidFor(category));
+  const [touchedLiquid, setTouchedLiquid] = useState(editing);
+
   return (
     <Card className="p-5">
       <form action={action} className="space-y-4">
@@ -108,6 +116,52 @@ export function AccountForm({
           </Field>
         )}
 
+        {!account?.id ? (
+          <Field
+            label={t("initialBalance")}
+            htmlFor="account-balance"
+            hint={parentId ? t("initialBalanceHelp") : t("initialBalanceDefaultPocketHelp")}
+          >
+            <AmountInput id="account-balance" name="initialBalance" placeholder="0,00" />
+          </Field>
+        ) : null}
+
+        {!account?.id ? (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-semibold text-ink">{t("sourceQuestion")}</legend>
+            <div className="flex flex-wrap gap-2">
+              <ChipRadio
+                name="source"
+                value="manual"
+                checked={source === "manual"}
+                onChange={() => setSource("manual")}
+              >
+                {t("sourceManual")}
+              </ChipRadio>
+              <ChipRadio
+                name="source"
+                value="bank"
+                checked={source === "bank"}
+                onChange={() => setSource("bank")}
+              >
+                {t("sourceBank")}
+              </ChipRadio>
+            </div>
+            <p className="text-xs text-ink-muted">
+              {source === "bank" ? t("sourceBankHelp") : t("sourceManualHelp")}
+            </p>
+          </fieldset>
+        ) : null}
+
+        {/* Il caso comune chiede nome, conto e saldo: il resto ha gia un valore. */}
+        <details className="group rounded-card border border-border">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-semibold text-ink">
+            {t("moreOptions")}
+            <span aria-hidden="true" className="text-ink-muted transition-transform group-open:rotate-180">
+              ▾
+            </span>
+          </summary>
+          <div className="space-y-4 border-t border-border px-4 py-4">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("type")} htmlFor="account-type">
             <Select id="account-type" name="type" defaultValue={account?.type ?? (parentId ? "pocket" : "checking")}>
@@ -123,7 +177,11 @@ export function AccountForm({
             <Select
               id="account-category"
               name="category"
-              defaultValue={account?.category ?? (parentId ? "pocket" : "operational")}
+              value={category}
+              onChange={(event) => {
+                setCategory(event.target.value);
+                if (!touchedLiquid) setLiquid(liquidFor(event.target.value));
+              }}
             >
               {ACCOUNT_CATEGORIES.map((category) => (
                 <option key={category} value={category}>
@@ -191,53 +249,23 @@ export function AccountForm({
           </Field>
         ) : null}
 
-        {!account?.id ? (
-          <Field
-            label={t("initialBalance")}
-            htmlFor="account-balance"
-            hint={parentId ? t("initialBalanceHelp") : t("initialBalanceDefaultPocketHelp")}
-          >
-            <AmountInput id="account-balance" name="initialBalance" placeholder="0,00" />
-          </Field>
-        ) : null}
-
-        {!account?.id ? (
-          <fieldset className="space-y-2">
-            <legend className="text-sm font-semibold text-ink">{t("sourceQuestion")}</legend>
-            <div className="flex flex-wrap gap-2">
-              <ChipRadio
-                name="source"
-                value="manual"
-                checked={source === "manual"}
-                onChange={() => setSource("manual")}
-              >
-                {t("sourceManual")}
-              </ChipRadio>
-              <ChipRadio
-                name="source"
-                value="bank"
-                checked={source === "bank"}
-                onChange={() => setSource("bank")}
-              >
-                {t("sourceBank")}
-              </ChipRadio>
-            </div>
-            <p className="text-xs text-ink-muted">
-              {source === "bank" ? t("sourceBankHelp") : t("sourceManualHelp")}
-            </p>
-          </fieldset>
-        ) : null}
-
         <Checkbox
           name="liquid"
           label={t("liquid")}
           description={t("liquidHelp")}
-          defaultChecked={account?.liquid ?? true}
+          checked={liquid}
+          onChange={(event) => {
+            setTouchedLiquid(true);
+            setLiquid(event.target.checked);
+          }}
         />
 
         <Field label={tCommon("note")} htmlFor="account-note">
           <Textarea id="account-note" name="note" maxLength={500} defaultValue={account?.note ?? ""} />
         </Field>
+
+          </div>
+        </details>
 
         {state.status === "error" ? (
           <p className="text-sm font-medium text-critical" role="alert">

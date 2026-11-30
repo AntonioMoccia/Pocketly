@@ -34,7 +34,7 @@ test("chi lascia l'onboarding dopo il primo passo ci torna, ma le impostazioni r
   await page.getByRole("button", { name: "Crea account" }).click();
   await page.waitForURL("**/onboarding");
 
-  await page.getByLabel("Nome dell'household").fill("Casa di prova");
+  await page.getByLabel("Nome della casa").fill("Casa di prova");
   await page.getByRole("button", { name: "Avanti" }).click();
   await expect(page.getByRole("heading", { name: "Conti e Pocket" })).toBeVisible();
 
@@ -94,4 +94,27 @@ test("un Pocket nell'app nasce dal conto e sceglie cosa fare degli avanzi", asyn
   await page.getByLabel("In quale Pocket").selectOption({ index: 1 });
   await page.getByRole("button", { name: "Salva" }).click();
   await expect(page.getByText("Salvato.")).toBeVisible();
+});
+
+test("piu entrate si scelgono dai movimenti e si ripartiscono insieme", async () => {
+  await page.goto("/transactions/new?kind=income");
+  await page.getByLabel("Importo").fill("40,00");
+  await page.getByLabel("Descrizione").fill("Vinted");
+  await page.getByRole("button", { name: "Salva movimento" }).click();
+  await page.waitForURL("**/transactions?created=1");
+
+  await page.goto("/transactions?filter=toSplit");
+  await page.getByRole("checkbox", { name: /Stipendio/ }).check();
+  await page.getByRole("checkbox", { name: /Vinted/ }).check();
+  await page.getByRole("link", { name: /Ripartisci 2 entrate/ }).click();
+
+  await page.waitForURL(/\/payday\?transactions=/);
+  await expect(page.getByText("Entrate da ripartire insieme")).toBeVisible();
+  await expect(page.getByLabel("Importo dell'entrata")).toHaveValue(/1582/);
+  await page.getByRole("button", { name: "Ripartisci entrata", exact: true }).click();
+  await page.waitForURL(/\/payday\/[0-9a-f-]+/);
+
+  // Le due entrate non tornano tra quelle da ripartire.
+  await page.goto("/transactions?filter=toSplit");
+  await expect(page.getByText("Nessuna entrata da ripartire")).toBeVisible();
 });

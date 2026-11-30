@@ -42,6 +42,7 @@ const listQuery = z.object({
   envelopeId: z.string().trim().min(1).optional(),
   categoryId: z.string().trim().min(1).optional(),
   uncategorized: flag,
+  toSplit: flag,
   kind: kind.optional(),
   limit: z.coerce.number().int().min(1).max(1000).optional(),
 });

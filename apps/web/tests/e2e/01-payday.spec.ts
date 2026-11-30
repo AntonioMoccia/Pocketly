@@ -43,7 +43,7 @@ test("il primo utente si registra e completa l'onboarding", async () => {
   await page.waitForURL("**/onboarding");
 
   // Passo 1: household.
-  await page.getByLabel("Nome dell'household").fill("Casa di Antonio");
+  await page.getByLabel("Nome della casa").fill("Casa di Antonio");
   await page.getByRole("button", { name: "Avanti" }).click();
 
   // Passo 2: un conto e un Pocket dentro di esso.
@@ -79,14 +79,14 @@ test("il giorno di paga non si chiude con qualcosa ancora da assegnare", async (
   await page.goto("/payday");
 
   await page.getByLabel("Importo dell'entrata").fill("1.500,00");
-  await page.getByRole("button", { name: "Inizia", exact: true }).click();
+  await page.getByRole("button", { name: "Ripartisci entrata", exact: true }).click();
   await page.waitForURL(/\/payday\/[0-9a-f-]+/);
 
   const base = page.url().split("?")[0]!;
-  await page.goto(`${base}?step=4`);
+  await page.goto(`${base}?step=3`);
 
   // Senza righe resta tutto da assegnare: la chiusura e bloccata.
-  await expect(page.getByRole("button", { name: /Chiudi il giorno di paga/i })).toBeDisabled();
+  await expect(page.getByRole("button", { name: /Chiudi la ripartizione/i })).toBeDisabled();
 });
 
 test("con tutto assegnato e spuntato, il giorno di paga si chiude", async () => {
@@ -113,8 +113,7 @@ test("con tutto assegnato e spuntato, il giorno di paga si chiude", async () => 
   if (await markAll.isVisible()) await markAll.click();
   await expect(page.getByRole("button", { name: /Togli tutte le spunte/i })).toBeVisible();
 
-  await page.goto(`${base}?step=4`);
-  const closeButton = page.getByRole("button", { name: /Chiudi il giorno di paga/i });
+  const closeButton = page.getByRole("button", { name: /Chiudi la ripartizione/i });
   await expect(closeButton).toBeEnabled();
   await closeButton.click();
 

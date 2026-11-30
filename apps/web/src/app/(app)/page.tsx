@@ -296,7 +296,7 @@ async function BudgetCard({
     <Card className="p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
         <CardTitle className="first-letter:uppercase">{t("homeTitle", { month: monthLabel })}</CardTitle>
-        <Link href="/budget" className="text-sm font-semibold text-accent hover:underline">
+        <Link href="/accounts" className="text-sm font-semibold text-accent hover:underline">
           {t("seeBudget")}
         </Link>
       </div>

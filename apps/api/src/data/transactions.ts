@@ -48,6 +48,8 @@ export type TransactionFilter = {
   /** Solo i movimenti ancora senza categoria. */
   uncategorized?: boolean;
   kind?: "expense" | "income" | "transfer";
+  /** Entrate non ancora ripartite: niente spostamenti, niente ignorati. */
+  toSplit?: boolean;
   limit?: number;
 };
 
@@ -79,6 +81,13 @@ export async function listTransactions(
   if (filter.categoryId) conditions.push(eq(transactions.categoryId, filter.categoryId));
   if (filter.uncategorized) conditions.push(isNull(transactions.categoryId));
   if (filter.kind) conditions.push(eq(transactions.kind, filter.kind));
+  if (filter.toSplit) {
+    conditions.push(sql`${transactions.amount} > 0`);
+    conditions.push(isNull(transactions.incomeEventId));
+    conditions.push(isNull(transactions.transferGroupId));
+    conditions.push(eq(transactions.ignored, false));
+    conditions.push(sql`${transactions.kind} <> 'transfer'`);
+  }
 
   const rows = await db
     .select({

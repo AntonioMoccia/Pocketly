@@ -4,22 +4,23 @@
     "tagline": "Every euro gets a destination"
   },
   "nav": {
-    "overview": "Overview",
+    "overview": "Home",
     "payday": "Split",
     "budget": "Budget",
-    "accounts": "Accounts and Pockets",
-    "goals": "Goals and investments",
+    "accounts": "Pockets",
+    "goals": "Goals",
     "transactions": "Transactions",
     "settings": "Settings",
     "balances": "Update balances",
     "home": "Home",
     "paydayShort": "Split",
-    "accountsShort": "Accounts",
+    "accountsShort": "Pockets",
     "goalsShort": "Goals",
     "household": "Household",
     "members": "{count, plural, =1 {1 member} other {# members}}",
     "menu": "Menu",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "newTransaction": "New transaction"
   },
   "common": {
     "save": "Save",
@@ -193,7 +194,7 @@
     "setupIncomeAction": "Split an income"
   },
   "accounts": {
-    "title": "Accounts and Pockets",
+    "title": "Pockets",
     "summary": "{institutions, plural, =1 {1 institution} other {# institutions}} · {accounts, plural, =1 {1 account} other {# accounts and Pockets}}",
     "new": "+ New account",
     "newDesc": "A current account, a savings account, a Pocket or an investment.",
@@ -319,7 +320,18 @@
     "pocketSweepChoose": "Choose a Pocket",
     "sweepTargetRequired": "Choose the Pocket where leftovers go.",
     "pocketCreate": "Create Pocket",
-    "pocketFullForm": "Prefer to choose type, category and currency? Use the full form"
+    "pocketFullForm": "Prefer to choose type, category and currency? Use the full form",
+    "tileNetWorth": "Net worth",
+    "tileToCover": "To cover",
+    "tileCover": "Cover",
+    "tileStale": "Balances to update",
+    "tagInBank": "in bank",
+    "tagInApp": "in app",
+    "rowSpentOf": "{spent} spent of {budgeted}",
+    "rowAccumulates": "accumulates · no spending",
+    "rowNoSpending": "no spending this month",
+    "rowUnassignedHint": "outside Pockets",
+    "moreOptions": "More options: type, category, currency, bank, note"
   },
   "balances": {
     "title": "Update balances",
@@ -356,7 +368,6 @@
     "step1": "Income",
     "step2": "Allocation",
     "step3": "Transfers",
-    "step4": "Balances",
     "step1Desc": "How much came in, when, where, and which template splits it.",
     "incomeAmount": "Income amount",
     "incomeDate": "Date",
@@ -411,9 +422,7 @@
     "markAllDone": "Mark all",
     "unmarkAll": "Untick all",
     "transfersDone": "Transfers done",
-    "goToBalances": "Next: balances",
     "backToAllocation": "Back to allocation",
-    "balancesStep": "Update the balances of the accounts involved, so net worth stays in step.",
     "close": "Close the split",
     "closing": "Closing...",
     "closed": "Closed",
@@ -447,7 +456,13 @@
     "templateTitle": "Template “{name}”",
     "noAccountsTitle": "Accounts first",
     "noAccountsDesc": "An income is divided among your accounts' Pockets: add at least one.",
-    "noAccountsAction": "Add an account"
+    "noAccountsAction": "Add an account",
+    "sourceLabel": "From",
+    "sourceAuto": "Pick for me (automatic)",
+    "sourcesTitle": "Combined income",
+    "mergedTitle": "Income to split together",
+    "mergedDesc": "{count} incomes, {total} in total. Each line starts from the best account: change it while splitting.",
+    "sourceMismatch": "{used} leaves {account} but {amount} arrives there: change “From” on a line."
   },
   "templates": {
     "title": "Allocation templates",
@@ -541,6 +556,7 @@
     "import": "Import statement",
     "filters": {
       "all": "All",
+      "toSplit": "To split",
       "uncategorized": "To categorise",
       "income": "Income",
       "expense": "Spending",
@@ -622,7 +638,18 @@
     "newMergeHelp": "If the bank or an import reads the same transaction (same account, same amount, a few days apart), only one remains, with your choices.",
     "descriptionRequired": "Add a description so you can recognise it later.",
     "createdNotice": "Transaction saved.",
-    "mergedNotice": "The bank had already read it: I merged it into the existing transaction, keeping your choices."
+    "mergedNotice": "The bank had already read it: I merged it into the existing transaction, keeping your choices.",
+    "filtersButton": "Filters",
+    "filtersActive": "{count} active",
+    "onlyTransfers": "Transfers only",
+    "clearFilters": "Clear filters",
+    "splitOne": "Split",
+    "splitBar": "Split {count, plural, one {# income} other {# incomes}}",
+    "splitBarClear": "Cancel",
+    "splitBarLabel": "Selected income",
+    "selectIncome": "Select {name} to split",
+    "toSplitEmpty": "Nothing to split",
+    "toSplitEmptyDesc": "When a salary or a sale comes in it shows up here: pick it, even together with others, and split it into Pockets."
   },
   "envelopes": {
     "backToTransactions": "Transactions",
