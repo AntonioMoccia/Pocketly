@@ -57,4 +57,18 @@ describe("bankConfig", () => {
       bankConfig({ ENABLE_BANKING_APP_ID: "app", ENABLE_BANKING_PRIVATE_KEY: "/non/esiste.pem" }),
     ).toBeNull();
   });
+
+  it("accetta il PEM tra virgolette, come in un .env", () => {
+    const config = bankConfig({ ENABLE_BANKING_APP_ID: '"app"', ENABLE_BANKING_PRIVATE_KEY: `"${PEM}"` });
+    expect(config?.appId).toBe("app");
+    expect(config?.privateKeyPem).toBe(PEM);
+  });
+
+  it("accetta il PEM in base64", () => {
+    const config = bankConfig({
+      ENABLE_BANKING_APP_ID: "app",
+      ENABLE_BANKING_PRIVATE_KEY: Buffer.from(PEM).toString("base64"),
+    });
+    expect(config?.privateKeyPem).toBe(PEM);
+  });
 });

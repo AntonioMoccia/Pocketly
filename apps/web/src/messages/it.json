@@ -987,7 +987,7 @@
       "generic": "Collegamento non riuscito: riprova."
     },
     "notConfiguredTitle": "Collegamento bancario non configurato",
-    "notConfiguredDesc": "Su questa installazione serve un'applicazione Enable Banking: crea l'app nel loro Control Panel, poi aggiungi al file .env l'application ID e il percorso della chiave privata e riavvia.",
+    "notConfiguredDesc": "Su questa installazione serve un'applicazione Enable Banking: creala nel loro Control Panel, poi imposta l'application ID e la chiave privata e riavvia. Su Vercel la chiave è il testo del file .pem, da -----BEGIN a -----END; con Docker può essere il percorso del file.",
     "ownerOnly": "Solo l'owner della casa può collegare una banca.",
     "privacyNote": "Il consenso dura di solito 180 giorni ed è revocabile in qualsiasi momento, qui o dalla tua banca. Le credenziali bancarie non passano mai da Pocketly.",
     "searchBank": "Cerca la tua banca",
