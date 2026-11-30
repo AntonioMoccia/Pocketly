@@ -8,7 +8,7 @@ import { formatDate } from "@pocketly/domain/date";
 import { Alert, Badge, Button, Card, CardBody, CardHeader, CardTitle, PageHeader } from "@/components/ui";
 import { ConfirmButton } from "@/components/confirm-button";
 import { disconnectBankAction, renewBankConnectionAction } from "@/app/actions/bank";
-import { LinkAccountForm, SyncNowForm } from "./forms";
+import { LinkAccountForm, SetupConnectionForm, SyncNowForm } from "./forms";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Banca collegata" };
@@ -45,6 +45,9 @@ export default async function BankConnectionPage({
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const unlinked = connection.accounts.filter((account) => !account.accountId).length;
+  // I conti senza IBAN (i Pocket di Revolut) vanno sotto il conto con l'IBAN.
+  const pendingPockets = connection.accounts.filter((account) => !account.accountId && !account.ibanMasked).length;
+  const pendingMains = unlinked - pendingPockets;
 
   return (
     <div className="max-w-3xl space-y-5">
@@ -70,6 +73,17 @@ export default async function BankConnectionPage({
         <Alert tone="warning" title={t("consentExpiringTitle")}>
           {t("consentExpiringDesc")}
         </Alert>
+      ) : null}
+
+      {canWrite && unlinked > 0 ? (
+        <Card tone="accent" className="space-y-3 p-5">
+          <p className="font-semibold text-ink">{t("setupTitle")}</p>
+          <p className="text-sm text-ink-secondary">{t("setupDesc", { bank: connection.aspspName })}</p>
+          <SetupConnectionForm
+            connectionId={connection.id}
+            label={t("setupButton", { accounts: pendingMains, pockets: pendingPockets })}
+          />
+        </Card>
       ) : null}
 
       <Card>
@@ -100,6 +114,10 @@ export default async function BankConnectionPage({
                 </div>
                 {canWrite ? (
                   <LinkAccountForm
+                    // Dopo il salvataggio il modulo riparte dal conto abbinato:
+                    // niente "Crea" rimasto selezionato da ripremere.
+                    key={`${bankAccount.id}:${bankAccount.accountId ?? ""}`}
+                    asPocket={!bankAccount.ibanMasked}
                     connectionId={connection.id}
                     bankAccountId={bankAccount.id}
                     current={bankAccount.accountId}

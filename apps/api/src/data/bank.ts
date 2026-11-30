@@ -21,6 +21,7 @@ import {
 import { decryptSecret, encryptSecret, hashToken } from "@api/lib/crypto";
 import { bankConfig } from "@api/bank/config";
 import { createAccount, DomainError } from "./accounts";
+import { ensureEnvelopeForAccount } from "./envelopes";
 
 /** Il ritorno dalla banca deve arrivare entro questo tempo. */
 const STATE_TTL_MS = 15 * 60 * 1000;
@@ -463,7 +464,7 @@ export async function linkBankAccount(
 ): Promise<{ accountId: string | null }> {
   // Solo conti di connessioni in uso: non quelle revocate o mai completate.
   const [found] = await db
-    .select({ bankAccount: bankAccounts })
+    .select({ bankAccount: bankAccounts, aspspName: bankConnections.aspspName })
     .from(bankAccounts)
     .innerJoin(bankConnections, eq(bankConnections.id, bankAccounts.connectionId))
     .where(
@@ -479,17 +480,7 @@ export async function linkBankAccount(
 
   let accountId: string | null;
   if ("create" in target) {
-    accountId = await createAccount(householdId, {
-      name: bankAccount.name ?? bankAccount.ibanMasked ?? "Conto",
-      type: "checking",
-      category: "operational",
-      currency,
-      liquid: true,
-      parentId: null,
-      institutionId: null,
-      ownerUserId: null,
-      note: null,
-    });
+    accountId = await createForBankAccount(householdId, bankAccount, found.aspspName);
   } else {
     accountId = target.accountId;
     if (accountId) {
@@ -537,6 +528,100 @@ export async function linkBankAccount(
     throw error;
   }
   return { accountId };
+}
+
+/**
+ * Crea in Pocketly il conto per un conto della banca. Chi ha l'IBAN e un conto
+ * vero e diventa un conto principale col nome della banca; chi non ce l'ha
+ * (i Pocket di Revolut) diventa un Pocket in banca sotto il conto con l'IBAN
+ * della stessa connessione e valuta, se e gia in Pocketly.
+ */
+async function createForBankAccount(
+  householdId: string,
+  bankAccount: typeof bankAccounts.$inferSelect,
+  aspspName: string,
+): Promise<string> {
+  const currency = bankAccount.currency.trim();
+  const name = bankAccount.name?.trim() || bankAccount.ibanMasked || "Conto";
+
+  if (!bankAccount.ibanMasked) {
+    const siblings = await db
+      .select({ accountId: bankAccounts.accountId, currency: bankAccounts.currency })
+      .from(bankAccounts)
+      .where(
+        and(
+          eq(bankAccounts.connectionId, bankAccount.connectionId),
+          isNotNull(bankAccounts.ibanMasked),
+          isNotNull(bankAccounts.accountId),
+        ),
+      );
+    const main = siblings.find((row) => row.currency.trim() === currency && row.accountId);
+    if (main?.accountId) {
+      const [mainAccount] = await db
+        .select({ id: accounts.id, parentId: accounts.parentId })
+        .from(accounts)
+        .where(and(eq(accounts.id, main.accountId), eq(accounts.householdId, householdId)));
+      if (mainAccount) {
+        const pocketId = await createAccount(householdId, {
+          name,
+          type: "pocket",
+          category: "pocket",
+          currency,
+          liquid: true,
+          parentId: mainAccount.parentId ?? mainAccount.id,
+          institutionId: null,
+          ownerUserId: null,
+          note: null,
+        });
+        await ensureEnvelopeForAccount(householdId, pocketId, name, colorFor(name));
+        return pocketId;
+      }
+    }
+  }
+
+  // "Conto EUR" dice poco: il conto principale prende il nome della banca.
+  const generic = /^(conto|account|main|current)\b/i.test(name) || name === bankAccount.ibanMasked;
+  return createAccount(householdId, {
+    name: generic ? aspspName : name,
+    type: "checking",
+    category: "operational",
+    currency,
+    liquid: true,
+    parentId: null,
+    institutionId: null,
+    ownerUserId: null,
+    note: null,
+  });
+}
+
+function colorFor(name: string): number {
+  let hash = 0;
+  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % 7;
+}
+
+/**
+ * Porta in Pocketly tutti i conti non ancora abbinati di una connessione:
+ * prima i conti con l'IBAN, poi i Pocket della banca sotto di loro.
+ */
+export async function setupConnectionAccounts(
+  householdId: string,
+  connectionId: string,
+): Promise<{ accounts: number; pockets: number }> {
+  const rows = await db
+    .select({ id: bankAccounts.id, iban: bankAccounts.ibanMasked, accountId: bankAccounts.accountId })
+    .from(bankAccounts)
+    .where(and(eq(bankAccounts.connectionId, connectionId), eq(bankAccounts.householdId, householdId)));
+  if (rows.length === 0) throw new DomainError("notFound");
+
+  const result = { accounts: 0, pockets: 0 };
+  const pending = rows.filter((row) => !row.accountId);
+  for (const row of [...pending.filter((row) => row.iban), ...pending.filter((row) => !row.iban)]) {
+    await linkBankAccount(householdId, row.id, { create: true });
+    if (row.iban) result.accounts += 1;
+    else result.pockets += 1;
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------------------

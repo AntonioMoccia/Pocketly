@@ -1058,7 +1058,12 @@
     "linking": "Abbinamento…",
     "linkPockets": "{count, plural, =1 {Abbina il Pocket} other {Abbina i # Pocket}}",
     "pocketsLinked": "{count, plural, =0 {Nessun Pocket abbinato.} =1 {1 Pocket abbinato: premi Aggiorna per leggere il saldo.} other {# Pocket abbinati: premi Aggiorna per leggere i saldi.}}",
-    "virtualPocketNote": "Pocket nell'app: la banca ha un solo conto, quindi il saldo di questo Pocket si calcola. Parte dall'ultimo saldo scritto a mano, sale con le ripartizioni e gli spostamenti e scende con le spese assegnate a lui (da regole, categorie o dalla coda «Da categorizzare»)."
+    "virtualPocketNote": "Pocket nell'app: la banca ha un solo conto, quindi il saldo di questo Pocket si calcola. Parte dall'ultimo saldo scritto a mano, sale con le ripartizioni e gli spostamenti e scende con le spese assegnate a lui (da regole, categorie o dalla coda «Da categorizzare»).",
+    "createPocket": "+ Crea come Pocket del conto",
+    "setupTitle": "Porta tutto in Pocketly",
+    "setupDesc": "Il conto con l'IBAN diventa il conto «{bank}», gli altri diventano i suoi Pocket in banca, con i saldi letti dalla banca.",
+    "setupButton": "Crea {accounts, plural, =0 {} one {# conto e } other {# conti e }}{pockets, plural, one {# Pocket} other {# Pocket}}",
+    "setupDone": "Fatto: {accounts, plural, =0 {} one {# conto e } other {# conti e }}{pockets, plural, one {# Pocket creato} other {# Pocket creati}}."
   },
   "todo": {
     "title": "{count, plural, =1 {Da fare · 1} other {Da fare · #}}",

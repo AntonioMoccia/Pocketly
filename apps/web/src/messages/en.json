@@ -1058,7 +1058,12 @@
     "linking": "Matching…",
     "linkPockets": "{count, plural, =1 {Match the Pocket} other {Match the # Pockets}}",
     "pocketsLinked": "{count, plural, =0 {No Pocket matched.} =1 {1 Pocket matched: press Refresh to read its balance.} other {# Pockets matched: press Refresh to read the balances.}}",
-    "virtualPocketNote": "Virtual Pocket: the bank has a single account, so this Pocket's balance is calculated. It starts from the last balance typed by hand, rises with splits and moves, and drops with the spending assigned to it (by rules, categories or the “To categorise” queue)."
+    "virtualPocketNote": "Virtual Pocket: the bank has a single account, so this Pocket's balance is calculated. It starts from the last balance typed by hand, rises with splits and moves, and drops with the spending assigned to it (by rules, categories or the “To categorise” queue).",
+    "createPocket": "+ Create as a Pocket of the account",
+    "setupTitle": "Bring it all into Pocketly",
+    "setupDesc": "The account with the IBAN becomes the «{bank}» account, the others become its bank Pockets, with balances read from the bank.",
+    "setupButton": "Create {accounts, plural, =0 {} one {# account and } other {# accounts and }}{pockets, plural, one {# Pocket} other {# Pockets}}",
+    "setupDone": "Done: {accounts, plural, =0 {} one {# account and } other {# accounts and }}{pockets, plural, one {# Pocket created} other {# Pockets created}}."
   },
   "todo": {
     "title": "{count, plural, =1 {To do · 1} other {To do · #}}",

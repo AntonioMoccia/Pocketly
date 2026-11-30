@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { useTranslations } from "next-intl";
-import { linkBankAccountAction, syncBankConnectionAction } from "@/app/actions/bank";
+import { linkBankAccountAction, setupBankConnectionAction, syncBankConnectionAction } from "@/app/actions/bank";
 import { idleState } from "@/lib/action-state";
 import { Button, Card, Select } from "@/components/ui";
 
@@ -12,11 +12,14 @@ export function LinkAccountForm({
   bankAccountId,
   current,
   options,
+  asPocket = false,
 }: {
   connectionId: string;
   bankAccountId: string;
   current: string | null;
   options: { id: string; name: string }[];
+  /** Senza IBAN e un Pocket della banca: "crea" lo mette sotto il suo conto. */
+  asPocket?: boolean;
 }) {
   const t = useTranslations("bank");
   const tAll = useTranslations();
@@ -33,7 +36,7 @@ export function LinkAccountForm({
             {option.name}
           </option>
         ))}
-        <option value="__new__">{t("createAccount")}</option>
+        <option value="__new__">{asPocket ? t("createPocket") : t("createAccount")}</option>
       </Select>
       <Button type="submit" size="sm" variant="secondary" disabled={pending}>
         {t("saveLink")}
@@ -68,5 +71,27 @@ export function SyncNowForm({ connectionId }: { connectionId: string }) {
         </Button>
       </form>
     </Card>
+  );
+}
+
+/**
+ * Un clic per portare in Pocketly tutta la banca: il conto con l'IBAN diventa
+ * il conto, i Pocket della banca diventano i suoi Pocket.
+ */
+export function SetupConnectionForm({ connectionId, label }: { connectionId: string; label: string }) {
+  const tAll = useTranslations();
+  const [state, action, pending] = useActionState(setupBankConnectionAction, idleState);
+  return (
+    <form action={action} className="space-y-2">
+      <input type="hidden" name="connectionId" value={connectionId} />
+      <Button type="submit" disabled={pending}>
+        {label}
+      </Button>
+      {state.status === "error" && state.messageKey ? (
+        <p className="text-sm font-medium text-critical" role="alert">
+          {tAll(state.messageKey)}
+        </p>
+      ) : null}
+    </form>
   );
 }

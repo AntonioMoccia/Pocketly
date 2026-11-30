@@ -116,6 +116,23 @@ export async function linkBankAccountAction(
   });
 }
 
+/** Porta in Pocketly i conti della banca: il conto con l'IBAN e i suoi Pocket. */
+export async function setupBankConnectionAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  return runAction(async () => {
+    await requireWritableContext();
+    const connectionId = z.string().uuid().parse(formData.get("connectionId"));
+    const result = await api.post<{ accounts: number; pockets: number }>(
+      `/bank/connections/${encodeURIComponent(connectionId)}/setup`,
+      {},
+    );
+    refresh(connectionId);
+    return ok({ messageKey: "bank.setupDone", messageValues: result });
+  });
+}
+
 /** Abbina al conto aperto un conto bancario gia autorizzato. */
 export async function attachBankAccountAction(
   _previous: ActionState,
