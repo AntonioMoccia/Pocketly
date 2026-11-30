@@ -58,9 +58,9 @@ export function BankPicker({
         {visible.length === 0 ? (
           <p className="text-sm text-ink-muted">{t("noBanks")}</p>
         ) : (
-          <ul className="grid gap-2 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {visible.map((bank) => (
-              <li key={bank.name}>
+              <li key={bank.name} className="min-w-0">
                 <button
                   type="submit"
                   name="aspspName"
