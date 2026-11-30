@@ -1,0 +1,43 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "cd ../.. && npm ci",
+  "framework": null,
+  "buildCommand": "node scripts/vercel-build.mjs",
+  "outputDirectory": "public",
+  "regions": [
+    "fra1"
+  ],
+  "functions": {
+    "api/index.mjs": {
+      "maxDuration": 300
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/v1/cron/fx",
+      "schedule": "30 15 * * 1-5"
+    },
+    {
+      "path": "/api/v1/cron/snapshot",
+      "schedule": "5 0 1 * *"
+    },
+    {
+      "path": "/api/v1/cron/transfers",
+      "schedule": "0 */6 * * *"
+    },
+    {
+      "path": "/api/v1/cron/bank-sync",
+      "schedule": "15 * * * *"
+    },
+    {
+      "path": "/api/v1/cron/month-close",
+      "schedule": "30 5 1 * *"
+    }
+  ]
+}

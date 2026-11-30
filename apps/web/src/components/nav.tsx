@@ -6,31 +6,25 @@ import { useTranslations } from "next-intl";
 import { cn } from "./ui";
 
 /**
- * Navigazione. Su desktop una colonna a sinistra con le sette sezioni, su
- * telefono una barra in basso con le cinque che si usano a mano: le
- * impostazioni stanno nel menu dell'utente, non occupano un pollice.
+ * Navigazione: quattro sezioni, le stesse su desktop e su telefono. La
+ * ripartizione e un'azione dei movimenti, il budget vive nella pagina dei
+ * Pocket, le impostazioni nel menu dell'utente. Su telefono il "+" al centro
+ * scrive un movimento.
  */
 const SECTIONS = [
-  { href: "/", key: "overview", short: "home", icon: "home" },
-  { href: "/payday", key: "payday", short: "paydayShort", icon: "payday" },
-  { href: "/transactions", key: "transactions", short: "transactions", icon: "transactions" },
-  { href: "/accounts", key: "accounts", short: "accountsShort", icon: "accounts" },
-  { href: "/goals", key: "goals", short: "goalsShort", icon: "goals" },
+  { href: "/", key: "overview", icon: "home", also: [] as string[] },
+  { href: "/accounts", key: "accounts", icon: "accounts", also: ["/budget", "/envelopes"] },
+  { href: "/transactions", key: "transactions", icon: "transactions", also: ["/payday", "/templates"] },
+  { href: "/goals", key: "goals", icon: "goals", also: [] as string[] },
 ] as const;
 
-const DESKTOP_ORDER = [
-  { href: "/", key: "overview", icon: "home" },
-  { href: "/payday", key: "payday", icon: "payday" },
-  { href: "/budget", key: "budget", icon: "budget" },
-  { href: "/accounts", key: "accounts", icon: "accounts" },
-  { href: "/goals", key: "goals", icon: "goals" },
-  { href: "/transactions", key: "transactions", icon: "transactions" },
-  { href: "/settings", key: "settings", icon: "settings" },
-] as const;
-
-function isActive(pathname: string, href: string): boolean {
+function matches(pathname: string, href: string): boolean {
   if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function isActive(pathname: string, item: (typeof SECTIONS)[number]): boolean {
+  return matches(pathname, item.href) || item.also.some((href) => matches(pathname, href));
 }
 
 export function Sidebar({
@@ -46,7 +40,7 @@ export function Sidebar({
   const t = useTranslations("nav");
 
   return (
-    <nav className="hidden w-64 shrink-0 flex-col p-3 lg:flex">
+    <nav className="hidden w-64 shrink-0 flex-col p-3 lg:flex" aria-label={t("menu")}>
       <div className="flex flex-1 flex-col rounded-card bg-sidebar p-3">
         <Link href="/" className="flex items-center gap-2.5 px-2 py-3">
           <Logo />
@@ -54,8 +48,8 @@ export function Sidebar({
         </Link>
 
         <ul className="mt-3 space-y-0.5">
-          {DESKTOP_ORDER.map((item) => {
-            const active = isActive(pathname, item.href);
+          {SECTIONS.map((item) => {
+            const active = isActive(pathname, item);
             return (
               <li key={item.href}>
                 <Link
@@ -76,6 +70,14 @@ export function Sidebar({
           })}
         </ul>
 
+        <Link
+          href="/transactions/new"
+          className="mx-1 mt-4 flex h-11 items-center justify-center gap-2 rounded-full bg-accent text-sm font-semibold text-white hover:bg-accent-hover"
+        >
+          <PlusIcon size={18} />
+          {t("newTransaction")}
+        </Link>
+
         <div className="mt-auto rounded-2xl bg-surface-1 p-3.5">
           <p className="text-xs text-ink-muted">{t("household")}</p>
           <p className="truncate font-bold text-ink">{householdName}</p>
@@ -91,33 +93,56 @@ export function Sidebar({
 export function BottomNav() {
   const pathname = usePathname();
   const t = useTranslations("nav");
+  const [home, pocket, transactions, goals] = SECTIONS;
+  const link = (item: (typeof SECTIONS)[number]) => {
+    const active = isActive(pathname, item);
+    return (
+      <li>
+        <Link
+          href={item.href}
+          aria-current={active ? "page" : undefined}
+          className={cn(
+            "flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium",
+            active ? "text-accent" : "text-ink-muted",
+          )}
+        >
+          <NavIcon name={item.icon} size={22} />
+          <span className="max-w-full truncate px-0.5">{t(item.key)}</span>
+        </Link>
+      </li>
+    );
+  };
 
   return (
     <nav
+      aria-label={t("menu")}
       className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-1 lg:hidden"
       style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
     >
-      <ul className="grid grid-cols-5">
-        {SECTIONS.map((item) => {
-          const active = isActive(pathname, item.href);
-          return (
-            <li key={item.href}>
-              <Link
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={cn(
-                  "flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-medium",
-                  active ? "text-accent" : "text-ink-muted",
-                )}
-              >
-                <NavIcon name={item.icon} size={22} />
-                <span className="max-w-full truncate px-0.5">{t(item.short)}</span>
-              </Link>
-            </li>
-          );
-        })}
+      <ul className="grid grid-cols-5 items-center">
+        {link(home)}
+        {link(pocket)}
+        <li className="flex justify-center">
+          <Link
+            href="/transactions/new"
+            aria-label={t("newTransaction")}
+            className="flex size-12 items-center justify-center rounded-2xl bg-accent text-white shadow-sm"
+          >
+            <PlusIcon size={24} />
+          </Link>
+        </li>
+        {link(transactions)}
+        {link(goals)}
       </ul>
     </nav>
+  );
+}
+
+function PlusIcon({ size }: { size: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
   );
 }
 

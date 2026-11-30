@@ -13,16 +13,16 @@ import { listAccounts } from "@/data/accounts";
 import { listCategories } from "@/data/categories";
 import { formatMoney } from "@pocketly/domain/money";
 import { startOfMonth, today } from "@pocketly/domain/date";
-import { Badge, Button, Card, EmptyState, LinkButton, PageHeader, cn, pocketDot } from "@/components/ui";
-import { EnvelopeBar } from "@/components/charts";
+import { Alert, Badge, Button, Card, EmptyState, LinkButton, PageHeader, cn, pocketDot } from "@/components/ui";
 import { settleTransferAction } from "@/app/actions/transactions";
 import { FilterSelect } from "./filter-select";
+import { SelectIncome, SplitSelection } from "./split-selection";
 import { BackLink } from "@/components/back-link";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Movimenti" };
 
-type Filter = "all" | "uncategorized" | "income" | "expense" | "transfer";
+type Filter = "all" | "toSplit" | "uncategorized" | "income" | "expense" | "transfer";
 
 /** Una riga della lista: un movimento, o le due gambe di un giroconto. */
 type Item =
@@ -34,7 +34,7 @@ type T = Awaited<ReturnType<typeof getTranslations<"transactions">>>;
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ filter?: string; account?: string; envelope?: string; category?: string }>;
+  searchParams: Promise<{ filter?: string; account?: string; envelope?: string; category?: string; created?: string; merged?: string }>;
 }) {
   const context = await requireContext();
   const t = await getTranslations("transactions");
@@ -44,20 +44,23 @@ export default async function TransactionsPage({
   const base = context.household.baseCurrency;
   const query = await searchParams;
 
-  // La lista e una sola, dal piu recente; Pocket e percentuale restano sul
-  // mese in corso, come nel resto dell'app.
+  // La lista e una sola, dal piu recente; la percentuale resta sul mese in
+  // corso, come nel resto dell'app.
   const month = startOfMonth(today());
   const filter = (query.filter ?? "all") as Filter;
 
-  const [rows, envelopes, accounts, categories, todos, pending, rate] = await Promise.all([
+  const [rows, toSplit, envelopes, accounts, categories, todos, pending, rate] = await Promise.all([
     listTransactions({
       limit: 1000,
       accountId: query.account,
       envelopeId: query.envelope,
       categoryId: query.category,
       uncategorized: filter === "uncategorized" ? true : undefined,
+      toSplit: filter === "toSplit" ? true : undefined,
       kind: filter === "income" || filter === "expense" || filter === "transfer" ? filter : undefined,
     }),
+    // Il conteggio della linguetta "Da ripartire", qualunque filtro sia attivo.
+    listTransactions({ toSplit: true, limit: 200 }),
     listEnvelopes({ month }),
     listAccounts(),
     listCategories(),
@@ -65,6 +68,9 @@ export default async function TransactionsPage({
     uncategorizedCount(),
     categorizationRate(month),
   ]);
+  /** Un'entrata si sceglie per ripartirla se non lo e gia, nella valuta di casa. */
+  const splittable = (row: TransactionRow) =>
+    canWrite && row.amount > 0 && !row.incomeEventId && !row.ignored && !row.transferGroupId && row.currency === base;
 
   const accountById = new Map(accounts.map((account) => [account.id, account]));
   /** "Revolut · Sfizi" per un Pocket, il nome per un conto. */
@@ -110,9 +116,11 @@ export default async function TransactionsPage({
     month: "long",
     timeZone: "UTC",
   });
-  const monthLabel = monthFormat.format(new Date(`${month}T00:00:00Z`));
 
-  const filters: Filter[] = ["all", "uncategorized", "income", "expense", "transfer"];
+  const filters: Filter[] = ["all", "toSplit", "uncategorized", "income", "expense"];
+  const counts: Partial<Record<Filter, number>> = { toSplit: toSplit.length, uncategorized: pending };
+  const activeFilters = (["account", "envelope", "category"] as const).filter((key) => query[key]).length +
+    (filter === "transfer" ? 1 : 0);
   const hrefFor = (value: Filter) => {
     const params = new URLSearchParams();
     if (value !== "all") params.set("filter", value);
@@ -124,9 +132,8 @@ export default async function TransactionsPage({
     return search ? `/transactions?${search}` : "/transactions";
   };
 
-  const overspent = envelopes.filter((envelope) => envelope.overspent);
-  const others = envelopes.filter((envelope) => !envelope.overspent);
-  const money = (cents: number) => formatMoney(cents, base, locale, { compact: true });
+  const selectable = items.some((entry) => entry.item.type === "single" && splittable(entry.item.row));
+  const aside = todos.length > 0 || rate.total > 0;
 
   return (
     <div className="space-y-5">
@@ -145,60 +152,130 @@ export default async function TransactionsPage({
       <PageHeader
         eyebrow={t("eyebrow", { count: rows.length })}
         title={t("title")}
-        actions={canWrite ? <LinkButton href="/transactions/import">{t("import")}</LinkButton> : undefined}
+        actions={
+          canWrite ? (
+            <div className="flex flex-wrap gap-2">
+              <LinkButton href="/transactions/import" variant="secondary">
+                {t("importShort")}
+              </LinkButton>
+              <LinkButton href="/transactions/new">{t("newButton")}</LinkButton>
+            </div>
+          ) : undefined
+        }
       />
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap gap-2">
-          {filters.map((value) => (
+      {query.merged ? <Alert tone="good">{t("mergedNotice")}</Alert> : null}
+      {query.created ? <Alert tone="good">{t("createdNotice")}</Alert> : null}
+
+      <div className="space-y-3">
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+          {filters.map((value) => {
+            const count = counts[value] ?? 0;
+            return (
+              <Link
+                key={value}
+                href={hrefFor(value)}
+                aria-current={filter === value ? "page" : undefined}
+                className={cn(
+                  "shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition-colors",
+                  filter === value
+                    ? "border-ink bg-ink text-surface-1"
+                    : count > 0
+                      ? "border-transparent bg-accent-soft text-accent-ink"
+                      : "border-border bg-surface-1 text-ink-secondary hover:text-ink",
+                )}
+              >
+                {t(`filters.${value}`)}
+                {count > 0 ? ` · ${count}` : null}
+              </Link>
+            );
+          })}
+        </div>
+
+        {/* I filtri meno usati stanno chiusi: aperti se ce n'e uno attivo. */}
+        <details open={activeFilters > 0} className="group rounded-card border border-border bg-surface-1">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-2.5 text-sm font-semibold text-ink">
+            <span>
+              {t("filtersButton")}
+              {activeFilters > 0 ? (
+                <span className="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent-ink">
+                  {t("filtersActive", { count: activeFilters })}
+                </span>
+              ) : null}
+            </span>
+            <span aria-hidden="true" className="text-ink-muted transition-transform group-open:rotate-180">
+              ▾
+            </span>
+          </summary>
+          <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3">
+            <FilterSelect
+              param="account"
+              label={t("filterAccount")}
+              allLabel={t("filterAll")}
+              options={accounts
+                .filter((account) => !account.parentId)
+                .map((account) => ({ id: account.id, name: account.name }))}
+            />
+            <FilterSelect
+              param="envelope"
+              label={t("filterPocket")}
+              allLabel={t("filterAll")}
+              options={envelopes.map((envelope) => ({ id: envelope.id, name: envelope.name }))}
+            />
+            <FilterSelect
+              param="category"
+              label={t("filterCategory")}
+              allLabel={t("filterAllFem")}
+              options={categories
+                .filter((category) => category.kind !== "transfer")
+                .map((category) => ({
+                  id: category.id,
+                  name: category.name,
+                  group: category.kind === "income" ? t("filters.income") : t("filters.expense"),
+                }))}
+            />
             <Link
-              key={value}
-              href={hrefFor(value)}
+              href={hrefFor(filter === "transfer" ? "all" : "transfer")}
               className={cn(
-                "rounded-full border px-4 py-2 text-sm font-semibold transition-colors",
-                filter === value
+                "rounded-full border px-4 py-2 text-sm font-semibold",
+                filter === "transfer"
                   ? "border-ink bg-ink text-surface-1"
-                  : value === "uncategorized" && pending > 0
-                    ? "border-transparent bg-accent-soft text-accent-ink"
-                    : "border-border bg-surface-1 text-ink-secondary hover:text-ink",
+                  : "border-border text-ink-secondary hover:text-ink",
               )}
             >
-              {t(`filters.${value}`)}
-              {value === "uncategorized" && pending > 0 ? ` · ${pending}` : null}
+              {t("onlyTransfers")}
             </Link>
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <FilterSelect
-            param="account"
-            label={t("filterAccount")}
-            allLabel={t("filterAll")}
-            options={accounts
-              .filter((account) => !account.parentId)
-              .map((account) => ({ id: account.id, name: account.name }))}
-          />
-          <FilterSelect
-            param="envelope"
-            label={t("filterPocket")}
-            allLabel={t("filterAll")}
-            options={envelopes.map((envelope) => ({ id: envelope.id, name: envelope.name }))}
-          />
-          <FilterSelect
-            param="category"
-            label={t("filterCategory")}
-            allLabel={t("filterAllFem")}
-            options={categories.map((category) => ({ id: category.id, name: category.name }))}
-          />
-        </div>
+            {activeFilters > 0 ? (
+              <Link href="/transactions" className="px-2 text-sm font-semibold text-accent hover:underline">
+                {t("clearFilters")}
+              </Link>
+            ) : null}
+          </div>
+        </details>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
+      <div
+        className={cn(
+          "grid grid-cols-1 gap-4",
+          aside && "lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start",
+        )}
+      >
+        <SplitSelection currency={base} locale={locale}>
         <Card className={items.length === 0 ? "p-5" : undefined}>
           {items.length === 0 ? (
             <EmptyState
-              title={t("empty")}
-              description={t("emptyDesc")}
-              action={canWrite ? <LinkButton href="/transactions/import">{t("import")}</LinkButton> : undefined}
+              title={filter === "toSplit" ? t("toSplitEmpty") : t("empty")}
+              description={filter === "toSplit" ? t("toSplitEmptyDesc") : t("emptyDesc")}
+              action={
+                canWrite ? (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <LinkButton href="/transactions/new">{t("newButton")}</LinkButton>
+                    <LinkButton href="/transactions/import" variant="secondary">
+                      {t("import")}
+                    </LinkButton>
+                  </div>
+                ) : undefined
+              }
             />
           ) : (
             // Su desktop scorre la card, non la pagina; su mobile scorre la pagina.
@@ -220,6 +297,7 @@ export default async function TransactionsPage({
                             item.type === "transfer" ? (
                               <TransferRow
                                 key={item.out.id}
+                                selectable={selectable}
                                 item={item}
                                 fromLabel={accountLabel(item.out.accountId, item.out.accountName)}
                                 toLabel={item.in ? accountLabel(item.in.accountId, item.in.accountName) : "?"}
@@ -233,6 +311,8 @@ export default async function TransactionsPage({
                                 accountLabel={accountLabel(item.row.accountId, item.row.accountName)}
                                 t={t}
                                 locale={locale}
+                                selectable={selectable}
+                                splittable={splittable(item.row)}
                               />
                             ),
                           )}
@@ -246,71 +326,10 @@ export default async function TransactionsPage({
           )}
         </Card>
 
+        </SplitSelection>
+
+        {aside ? (
         <div className="space-y-4 lg:sticky lg:top-20">
-          <Card className="p-5">
-            <h2 className="text-lg font-bold text-ink">{t("envelopesTitle", { month: monthLabel })}</h2>
-
-            {envelopes.length === 0 ? (
-              <p className="mt-3 text-sm text-ink-muted">{t("noEnvelopes")}</p>
-            ) : (
-              <ul className="mt-3 space-y-3.5">
-                {overspent.map((envelope) => (
-                  <li key={envelope.id}>
-                    <Link href={`/envelopes/${envelope.id}`} className="block rounded-2xl bg-critical-soft p-3.5">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="min-w-0 truncate font-bold text-ink">
-                          {envelope.name} · {t("overspentLabel")}
-                        </span>
-                        <span className="tabular shrink-0 font-bold text-critical">
-                          {formatMoney(envelope.availableCents, base, locale)}
-                        </span>
-                      </div>
-                      <EnvelopeBar className="mt-1.5" spent={envelope.spentCents} assigned={envelope.budgetedCents} />
-                      <div className="mt-1 flex items-center justify-between gap-2 text-xs">
-                        <span className="text-ink-secondary">
-                          {t("spentOf", { spent: money(envelope.spentCents), assigned: money(envelope.budgetedCents) })}
-                        </span>
-                        <span className="font-bold text-critical">{t("coverNow")}</span>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-                {others.slice(0, 5).map((envelope) => (
-                  <li key={envelope.id}>
-                    <Link href={`/envelopes/${envelope.id}`} className="block">
-                      <div className="flex items-baseline justify-between gap-3">
-                        <span className="min-w-0 truncate font-semibold text-ink">
-                          {envelope.name}
-                          {envelope.kind === "virtual" ? (
-                            <span className="ml-1.5 text-xs font-normal text-ink-muted">{t("inApp")}</span>
-                          ) : null}
-                        </span>
-                        <span className="tabular shrink-0 font-bold text-ink">
-                          {formatMoney(envelope.availableCents, base, locale)}
-                        </span>
-                      </div>
-                      <EnvelopeBar className="mt-1.5" spent={envelope.spentCents} assigned={envelope.budgetedCents} />
-                      <p className="mt-1 text-xs text-ink-muted">
-                        {t("spentOf", { spent: money(envelope.spentCents), assigned: money(envelope.budgetedCents) })}
-                      </p>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {others.length > 5 ? (
-              <p className="mt-3 text-xs text-ink-muted">
-                {t("moreEnvelopes", {
-                  names: others
-                    .slice(5)
-                    .map((envelope) => envelope.name)
-                    .join(", "),
-                })}
-              </p>
-            ) : null}
-          </Card>
-
           {todos.length > 0 ? (
             <Card tone="warning" className="p-5">
               <h2 className="font-bold text-ink">{t("transfersTodo", { count: todos.length })}</h2>
@@ -356,6 +375,7 @@ export default async function TransactionsPage({
             </Card>
           ) : null}
         </div>
+        ) : null}
       </div>
     </div>
   );
@@ -370,20 +390,34 @@ function TransactionLine({
   accountLabel,
   t,
   locale,
+  selectable,
+  splittable,
 }: {
   row: TransactionRow;
   accountLabel: string;
   t: T;
   locale: string;
+  /** In lista ci sono entrate da scegliere: le righe lasciano lo spazio della spunta. */
+  selectable: boolean;
+  splittable: boolean;
 }) {
   const income = row.amount > 0;
   const uncategorized = !row.categoryId && !row.ignored;
 
   return (
-    <li>
-      <Link
-        href={`/transactions/${row.id}`}
-        className={cn(ROW_GRID, income ? "bg-good-soft/60" : uncategorized ? "bg-accent-soft/40" : null)}
+    <li className="flex items-center gap-1">
+      {splittable ? (
+        <SelectIncome id={row.id} amountCents={row.amount} label={row.description} />
+      ) : selectable ? (
+        <span className="w-8 shrink-0" aria-hidden="true" />
+      ) : null}
+      {/* La riga intera apre il movimento; "Ripartisci" sta sopra, cliccabile da solo. */}
+      <div
+        className={cn(
+          ROW_GRID,
+          "relative min-w-0 flex-1",
+          income ? "bg-good-soft/60" : uncategorized ? "bg-accent-soft/40" : null,
+        )}
       >
         <span
           className={cn(
@@ -396,7 +430,12 @@ function TransactionLine({
         </span>
 
         <span className="min-w-0">
-          <span className="block truncate font-semibold text-ink">{row.description}</span>
+          <Link
+            href={`/transactions/${row.id}`}
+            className="block truncate font-semibold text-ink after:absolute after:inset-0 after:rounded-chip"
+          >
+            {row.description}
+          </Link>
           <span className="block truncate text-xs text-ink-muted">
             {accountLabel}
             {/* Su mobile categoria e Pocket stanno qui sotto. */}
@@ -424,7 +463,14 @@ function TransactionLine({
         </span>
 
         <span className="hidden min-w-0 sm:block">
-          {income ? (
+          {splittable ? (
+            <Link
+              href={`/payday?transaction=${row.id}#start`}
+              className="relative z-10 inline-block rounded-full border border-accent/40 bg-surface-1 px-3 py-1 text-xs font-semibold text-accent hover:bg-accent hover:text-white"
+            >
+              {t("splitOne")}
+            </Link>
+          ) : income ? (
             <span className={cn("text-xs font-semibold", row.incomeEventId ? "text-good" : "text-accent")}>
               {row.incomeEventId ? t("splitDoneShort") : t("toSplitShort")}
             </span>
@@ -444,7 +490,7 @@ function TransactionLine({
         <span className={cn("tabular shrink-0 text-right font-bold", income ? "text-good" : "text-ink")}>
           {formatMoney(row.amount, row.currency, locale, { showSign: income })}
         </span>
-      </Link>
+      </div>
     </li>
   );
 }
@@ -456,7 +502,9 @@ function TransferRow({
   toLabel,
   t,
   locale,
+  selectable,
 }: {
+  selectable: boolean;
   item: Extract<Item, { type: "transfer" }>;
   fromLabel: string;
   toLabel: string;
@@ -464,8 +512,9 @@ function TransferRow({
   locale: string;
 }) {
   return (
-    <li>
-      <Link href={`/transactions/${item.out.id}`} className={ROW_GRID}>
+    <li className="flex items-center gap-1">
+      {selectable ? <span className="w-8 shrink-0" aria-hidden="true" /> : null}
+      <Link href={`/transactions/${item.out.id}`} className={cn(ROW_GRID, "min-w-0 flex-1")}>
         <span
           className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-sm font-bold text-ink-muted"
           aria-hidden="true"

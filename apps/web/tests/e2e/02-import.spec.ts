@@ -39,11 +39,11 @@ test("prepara un household con un conto", async () => {
   await page.getByRole("button", { name: "Crea account" }).click();
   await page.waitForURL("**/onboarding");
 
-  await page.getByLabel("Nome dell'household").fill("Casa di Giulia");
+  await page.getByLabel("Nome della casa").fill("Casa di Giulia");
   await page.getByRole("button", { name: "Avanti" }).click();
 
   // Senza questa attesa il campo "Nome" verrebbe cercato mentre e ancora a
-  // schermo "Nome dell'household", che lo contiene come sottostringa.
+  // schermo "Nome della casa", che lo contiene come sottostringa.
   await expect(page.getByRole("heading", { name: "Conti e Pocket" })).toBeVisible();
   await page.getByLabel("Nome", { exact: true }).first().fill("Saldo principale");
   await page.getByLabel("Istituto").first().fill("Revolut");

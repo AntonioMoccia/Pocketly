@@ -23,7 +23,11 @@ export type StartPrefill = {
   accountId: string | null;
   kind: IncomeKind;
   note: string;
-  transactionId: string | null;
+  /** Movimenti in entrata da ripartire: piu di uno se accorpati. */
+  transactionIds: string[];
+  /** Elenco da mostrare quando le entrate sono piu di una. */
+  items?: { id: string; label: string; amount: string; account: string }[];
+  totalLabel?: string;
 };
 
 /**
@@ -57,7 +61,8 @@ export function StartPaydayForm({
     templateFor(prefill?.kind ?? "salary")?.id ?? "none",
   );
   const [touchedTemplate, setTouchedTemplate] = useState(false);
-  const [accountId, setAccountId] = useState<string | null>(prefill?.accountId ?? null);
+  // Un'entrata arriva sempre su un conto: si propone il primo, si cambia.
+  const [accountId, setAccountId] = useState<string | null>(prefill?.accountId ?? accounts[0]?.id ?? null);
 
   const suggested = templateFor(kind);
 
@@ -67,8 +72,26 @@ export function StartPaydayForm({
       <p className="mt-1 text-sm text-ink-secondary">{t("step1Desc")}</p>
 
       <form action={action} className="mt-4 space-y-4">
-        {prefill?.transactionId ? (
-          <input type="hidden" name="transactionId" value={prefill.transactionId} />
+        {prefill?.transactionIds.map((id) => (
+          <input key={id} type="hidden" name="transactionIds" value={id} />
+        ))}
+        {prefill?.items ? (
+          <div className="rounded-card bg-surface-2 p-4">
+            <p className="font-semibold text-ink">{t("mergedTitle")}</p>
+            <p className="mt-0.5 text-sm text-ink-secondary">
+              {t("mergedDesc", { count: prefill.items.length, total: prefill.totalLabel ?? "" })}
+            </p>
+            <ul className="mt-2 divide-y divide-border text-sm">
+              {prefill.items.map((item) => (
+                <li key={item.id} className="flex items-center justify-between gap-3 py-1.5">
+                  <span className="min-w-0 truncate text-ink">
+                    {item.label} <span className="text-ink-muted">· {item.account}</span>
+                  </span>
+                  <span className="tabular shrink-0 font-semibold text-ink">{item.amount}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null}
         {prefill?.note ? <input type="hidden" name="note" value={prefill.note} /> : null}
 

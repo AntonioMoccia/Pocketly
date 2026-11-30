@@ -52,7 +52,8 @@ export default async function SettingsPage({
   const section: Section = (SECTIONS as readonly string[]).includes(requested ?? "")
     ? (requested as Section)
     : "budget";
-  const context = await requireContext();
+  // Da qui si puo partire anche senza conti: import da Notion o backup.
+  const context = await requireContext({ allowSetup: true });
   const t = await getTranslations("settings");
   const tCommon = await getTranslations("common");
   const { household, locale, role } = context;

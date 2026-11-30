@@ -3,21 +3,34 @@ import { getTranslations } from "next-intl/server";
 import { requireContext } from "@/lib/session";
 import { listAccounts } from "@/data/accounts";
 import { listBankConnections } from "@/data/bank";
-import { accountConsistency } from "@/data/envelopes";
+import { accountConsistency, listEnvelopes } from "@/data/envelopes";
+import { currentNetWorth } from "@/data/networth";
 import { ratesForDate } from "@/data/fx";
 import { buildAccountTree, totalWithChildren } from "@pocketly/domain/networth";
 import { formatMoney, toMajor } from "@pocketly/domain/money";
-import { daysBetween, today } from "@pocketly/domain/date";
+import { daysBetween, startOfMonth, today } from "@pocketly/domain/date";
+import { budgetMonthParam, overspentEnvelopes, parseBudgetMonth, shiftBudgetMonth } from "@pocketly/domain/budget";
 import { Alert, Button, Card, EmptyState, LinkButton, PageHeader, cn, pocketTone } from "@/components/ui";
 import { renewBankConnectionAction } from "@/app/actions/bank";
 import { BalancesPanel } from "./balances-panel";
+import { EnvelopeBar } from "@/components/charts";
+import { MoveForm } from "../budget/move-form";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Conti e Pocket" };
+export const metadata = { title: "Pocket" };
 
 const STALE_DAYS = 35;
 
-export default async function AccountsPage() {
+/**
+ * Pocket: i conti con i loro Pocket, in banca e nell'app, e per ognuno il
+ * mese del budget. Conti e budget sono la stessa cosa vista da due lati:
+ * qui si guardano insieme.
+ */
+export default async function AccountsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ month?: string }>;
+}) {
   const context = await requireContext();
   const t = await getTranslations("accounts");
   const tBank = await getTranslations("bank");
@@ -26,12 +39,30 @@ export default async function AccountsPage() {
   const canWrite = context.role !== "viewer";
   const now = today();
 
-  const [accounts, rates, checks, connections] = await Promise.all([
+  const localDay = today(household.timezone);
+  const currentMonth = startOfMonth(localDay);
+  const month = parseBudgetMonth((await searchParams).month, localDay);
+  const isCurrent = month === currentMonth;
+  const tBudget = await getTranslations("budget");
+
+  const [accounts, rates, checks, connections, envelopes, netWorth] = await Promise.all([
     listAccounts(),
     ratesForDate(now),
     accountConsistency(),
     listBankConnections(),
+    listEnvelopes({ month }),
+    currentNetWorth(household.baseCurrency),
   ]);
+  const liveEnvelopes = envelopes.filter((envelope) => !envelope.archived);
+  const overspent = overspentEnvelopes(liveEnvelopes);
+  const realOf = new Map(
+    liveEnvelopes.filter((envelope) => envelope.kind === "real").map((envelope) => [envelope.accountId, envelope]),
+  );
+  const monthLabel = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(`${month}T00:00:00Z`),
+  );
+  const monthHref = (target: string) =>
+    target === currentMonth ? "/accounts" : `/accounts?month=${budgetMonthParam(target)}`;
 
   // Conto Pocketly -> connessione bancaria che lo aggiorna.
   const connectionOf = new Map(
@@ -147,6 +178,70 @@ export default async function AccountsPage() {
         }
       />
 
+      <nav className="flex flex-wrap items-center gap-2" aria-label={tBudget("title")}>
+        <Link
+          href={monthHref(shiftBudgetMonth(month, -1))}
+          className="flex size-10 items-center justify-center rounded-full border border-border bg-surface-1 text-ink hover:bg-surface-2"
+          aria-label={tBudget("previousMonth")}
+        >
+          ‹
+        </Link>
+        <p className="min-w-40 text-center text-lg font-bold capitalize text-ink">{monthLabel}</p>
+        <Link
+          href={monthHref(shiftBudgetMonth(month, 1))}
+          className="flex size-10 items-center justify-center rounded-full border border-border bg-surface-1 text-ink hover:bg-surface-2"
+          aria-label={tBudget("nextMonth")}
+        >
+          ›
+        </Link>
+        {!isCurrent ? (
+          <Link href="/accounts" className="ml-1 text-sm font-semibold text-accent hover:underline">
+            {tBudget("currentMonth")}
+          </Link>
+        ) : null}
+      </nav>
+
+      {accounts.length > 0 ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Card className="p-4">
+            <p className="text-sm text-ink-secondary">{t("tileNetWorth")}</p>
+            <p className="tabular mt-1 text-2xl font-extrabold text-ink">
+              {formatMoney(netWorth.totalCents, household.baseCurrency, locale, { compact: true })}
+            </p>
+          </Card>
+          {overspent.length > 0 ? (
+            <Link
+              href={overspent[0]!.kind === "real" ? `/accounts/${overspent[0]!.accountId}` : `/envelopes/${overspent[0]!.id}`}
+              className="rounded-card bg-critical-soft p-4 hover:opacity-90"
+            >
+              <p className="text-sm text-ink-secondary">{t("tileToCover")}</p>
+              <p className="tabular mt-1 text-2xl font-extrabold text-critical">
+                {formatMoney(
+                  overspent.reduce((sum, envelope) => sum + envelope.overspentByCents, 0),
+                  household.baseCurrency,
+                  locale,
+                  { compact: true },
+                )}
+              </p>
+              <p className="text-sm font-semibold text-critical">
+                {overspent.map((envelope) => envelope.name).join(", ")} · {t("tileCover")}
+              </p>
+            </Link>
+          ) : (
+            <Card className="p-4">
+              <p className="text-sm text-ink-secondary">{t("tileToCover")}</p>
+              <p className="mt-1 text-2xl font-extrabold text-good">0</p>
+              <p className="text-sm text-ink-secondary">{tBudget("allGood")}</p>
+            </Card>
+          )}
+          <Link href="/accounts/balances" className="rounded-card bg-surface-2 p-4 hover:bg-surface-3">
+            <p className="text-sm text-ink-secondary">{t("tileStale")}</p>
+            <p className="mt-1 text-2xl font-extrabold text-ink">{stale.length}</p>
+            <p className="text-sm font-semibold text-accent">{t("updateShort")}</p>
+          </Link>
+        </div>
+      ) : null}
+
       {expiring.map((connection) => (
         <Alert
           key={connection.id}
@@ -245,69 +340,100 @@ export default async function AccountsPage() {
                     </p>
                   </header>
 
-                  <ul className="mt-4 space-y-3 sm:pl-13">
+                  <ul className="mt-4 space-y-4 sm:pl-13">
                     {group.roots.map((root) => {
                       const account = byAccount.get(root.id)!;
                       const children = root.children.map((child) => byAccount.get(child.id)!);
                       const mainPocket = children.find((child) => child.isDefault);
                       const pockets = children.filter((child) => !child.isDefault);
-                      // Con dei Pocket, la riga del conto e il suo saldo principale.
-                      const label =
-                        pockets.length > 0
-                          ? group.roots.length > 1
-                            ? `${account.name} · ${t("mainBalance")}`
-                            : t("mainBalance")
-                          : account.name;
-                      const amount =
-                        pockets.length > 0 && mainPocket ? mainPocket.balanceCents : account.balanceCents;
+                      // I Pocket nell'app vivono nel saldo del conto (o del suo Non assegnato).
+                      const inApp = liveEnvelopes.filter(
+                        (envelope) =>
+                          envelope.kind === "virtual" &&
+                          (envelope.accountId === root.id || envelope.accountId === mainPocket?.id),
+                      );
+                      const looseCents = pockets.length > 0 || mainPocket ? (mainPocket?.balanceCents ?? 0) : account.balanceCents;
+                      const unassigned =
+                        looseCents - inApp.reduce((sum, envelope) => sum + Math.max(0, envelope.availableCents), 0);
 
                       return (
-                        <li key={root.id} className="space-y-2.5">
-                          <Link
-                            href={`/accounts/${root.id}`}
-                            className="-mx-1 flex items-baseline justify-between gap-3 rounded-xl px-1 py-0.5 hover:bg-surface-2"
-                          >
-                            <span className="min-w-0 truncate text-ink">
-                              {label}
-                              {account.category === "investments" ? (
-                                <span className="text-xs text-ink-muted"> · {t("marketValue")}</span>
-                              ) : null}
-                            </span>
-                            <span className="tabular shrink-0 text-ink">
-                              {formatMoney(amount, account.currency, locale, { compact: true })}
-                            </span>
-                          </Link>
-
-                          {pockets.length > 0 ? (
-                            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                              {pockets.map((pocket, index) => (
+                        <li key={root.id} className="space-y-2">
+                          {group.roots.length > 1 ? (
+                            <p className="text-sm font-semibold text-ink-secondary">{account.name}</p>
+                          ) : null}
+                          <ul className="space-y-1.5">
+                            {pockets.map((pocket, index) => {
+                              const envelope = realOf.get(pocket.id);
+                              const budgeted = envelope ? Math.max(0, envelope.budgetedCents) : 0;
+                              return (
                                 <li key={pocket.id}>
-                                  <Link
+                                  <PocketRow
                                     href={`/accounts/${pocket.id}`}
-                                    title={connectionOf.get(pocket.id)?.aspspName}
-                                    className={cn(
-                                      "flex items-center justify-between gap-2 rounded-chip px-3.5 py-2.5 text-sm",
-                                      pocketTone(index),
-                                    )}
-                                  >
-                                    <span className="min-w-0 truncate">{pocket.name}</span>
-                                    <span className="tabular shrink-0 font-bold">
-                                      {plain(pocket.balanceCents, pocket.currency)}
-                                    </span>
-                                  </Link>
+                                    name={pocket.name}
+                                    tag={t("tagInBank")}
+                                    dashed={false}
+                                    toneIndex={index}
+                                    critical={Boolean(envelope?.overspent)}
+                                    amount={formatMoney(pocket.balanceCents, pocket.currency, locale, { compact: true })}
+                                    detail={
+                                      envelope && (budgeted > 0 || envelope.spentCents > 0)
+                                        ? t("rowSpentOf", {
+                                            spent: plain(envelope.spentCents, pocket.currency),
+                                            budgeted: plain(budgeted, pocket.currency),
+                                          })
+                                        : envelope?.leftoverPolicy === "accumulate"
+                                          ? t("rowAccumulates")
+                                          : t("rowNoSpending")
+                                    }
+                                    bar={envelope ? { spent: envelope.spentCents, assigned: budgeted } : null}
+                                  />
                                 </li>
-                              ))}
-                              {canWrite ? (
-                                <li>
-                                  <Link
-                                    href={`/accounts/new?parent=${root.id}`}
-                                    className="flex h-full items-center justify-center rounded-chip border border-dashed border-border-strong px-3.5 py-2.5 text-sm text-ink-muted hover:text-ink"
-                                  >
-                                    + {t("pocket")}
-                                  </Link>
-                                </li>
-                              ) : null}
-                            </ul>
+                              );
+                            })}
+                            {inApp.map((envelope) => (
+                              <li key={envelope.id}>
+                                <PocketRow
+                                  href={`/envelopes/${envelope.id}`}
+                                  name={envelope.name}
+                                  tag={t("tagInApp")}
+                                  dashed
+                                  toneIndex={envelope.color}
+                                  critical={envelope.overspent}
+                                  amount={formatMoney(envelope.availableCents, envelope.accountCurrency, locale, { compact: true })}
+                                  detail={t("rowSpentOf", {
+                                    spent: plain(envelope.spentCents, envelope.accountCurrency),
+                                    budgeted: plain(Math.max(0, envelope.budgetedCents), envelope.accountCurrency),
+                                  })}
+                                  bar={{ spent: envelope.spentCents, assigned: Math.max(0, envelope.budgetedCents) }}
+                                />
+                              </li>
+                            ))}
+                            <li>
+                              <Link
+                                href={`/accounts/${root.id}`}
+                                className="flex items-baseline justify-between gap-3 rounded-xl px-3 py-2 text-ink-secondary hover:bg-surface-2"
+                              >
+                                <span className="min-w-0 truncate">
+                                  {t("mainBalance")}
+                                  {account.category === "investments" ? (
+                                    <span className="text-xs text-ink-muted"> · {t("marketValue")}</span>
+                                  ) : (
+                                    <span className="text-xs text-ink-muted"> · {t("rowUnassignedHint")}</span>
+                                  )}
+                                </span>
+                                <span className="tabular shrink-0 font-semibold">
+                                  {formatMoney(unassigned, account.currency, locale, { compact: true })}
+                                </span>
+                              </Link>
+                            </li>
+                          </ul>
+                          {canWrite ? (
+                            <Link
+                              href={`/accounts/new?parent=${root.id}`}
+                              className="inline-flex items-center rounded-chip border border-dashed border-border-strong px-3.5 py-2 text-sm text-ink-muted hover:text-ink"
+                            >
+                              + {t("pocket")}
+                            </Link>
                           ) : null}
                         </li>
                       );
@@ -339,10 +465,66 @@ export default async function AccountsPage() {
                 onlyUnlinked={connectionOf.size > 0}
                 limit={5}
               />
+              {isCurrent && liveEnvelopes.length > 1 ? (
+                <div className="mt-4">
+                  <MoveForm envelopes={liveEnvelopes} locale={locale} date={localDay} />
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
       )}
     </div>
+  );
+}
+
+/** Una riga di Pocket: nome e dove sta, quanto ne resta, la barra del mese. */
+function PocketRow({
+  href,
+  name,
+  tag,
+  dashed,
+  toneIndex,
+  critical,
+  amount,
+  detail,
+  bar,
+}: {
+  href: string;
+  name: string;
+  tag: string;
+  dashed: boolean;
+  toneIndex: number;
+  critical: boolean;
+  amount: string;
+  detail: string;
+  bar: { spent: number; assigned: number } | null;
+}) {
+  return (
+    <Link
+      href={href}
+      className={cn(
+        "grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 py-2.5 hover:opacity-90",
+        critical ? "bg-critical-soft" : "bg-surface-2",
+      )}
+    >
+      <span className="flex min-w-0 items-center gap-2">
+        <span aria-hidden="true" className={cn("size-2.5 shrink-0 rounded-[4px]", pocketTone(toneIndex))} />
+        <span className="truncate font-semibold text-ink">{name}</span>
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold text-ink-secondary",
+            dashed ? "border border-dashed border-border-strong" : "bg-surface-1",
+          )}
+        >
+          {tag}
+        </span>
+      </span>
+      <span className="hidden min-w-0 sm:block">
+        {bar ? <EnvelopeBar spent={bar.spent} assigned={bar.assigned} /> : null}
+        <span className="mt-1 block truncate text-xs text-ink-muted">{detail}</span>
+      </span>
+      <span className={cn("tabular text-right font-bold", critical ? "text-critical" : "text-ink")}>{amount}</span>
+    </Link>
   );
 }

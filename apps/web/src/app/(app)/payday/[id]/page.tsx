@@ -5,8 +5,7 @@ import { getPayday } from "@/data/payday";
 import { listEnvelopes } from "@/data/envelopes";
 import { listAccounts } from "@/data/accounts";
 import { listTemplates } from "@/data/templates";
-import { listBankConnections } from "@/data/bank";
-import { formatDate, today } from "@pocketly/domain/date";
+import { formatDate } from "@pocketly/domain/date";
 import { PaydayWizard } from "./wizard";
 
 export const dynamic = "force-dynamic";
@@ -26,30 +25,7 @@ export default async function PaydayDetailPage({
   const payday = await getPayday(id);
   if (!payday) notFound();
 
-  const [envelopes, accounts, templates, connections] = await Promise.all([
-    listEnvelopes(),
-    listAccounts(),
-    listTemplates(),
-    listBankConnections(),
-  ]);
-
-  // Il passo Saldi serve solo per i conti che non si aggiornano dalla banca.
-  const linked = new Set(
-    connections.flatMap((connection) =>
-      connection.accounts.flatMap((bankAccount) => (bankAccount.accountId ? [bankAccount.accountId] : [])),
-    ),
-  );
-  const accountRow = new Map(accounts.map((account) => [account.id, account]));
-  const fromBank = (accountId: string) => {
-    const account = accountRow.get(accountId);
-    if (linked.has(accountId)) return true;
-    return Boolean(account?.parentId && (account.isDefault || account.virtual) && linked.has(account.parentId));
-  };
-  const envelopeAccount = new Map(envelopes.map((envelope) => [envelope.id, envelope.accountId]));
-  const needsBalances = payday.allocations.some((line) => {
-    const accountId = line.envelopeId ? envelopeAccount.get(line.envelopeId) : undefined;
-    return accountId ? !fromBank(accountId) : false;
-  });
+  const [envelopes, accounts, templates] = await Promise.all([listEnvelopes(), listAccounts(), listTemplates()]);
 
   const byId = new Map(accounts.map((account) => [account.id, account]));
 
@@ -57,7 +33,6 @@ export default async function PaydayDetailPage({
     <PaydayWizard
       step={Number(step ?? "2")}
       locale={context.locale}
-      today={today()}
       title={t("titleFor", {
         month: new Intl.DateTimeFormat(context.locale, {
           month: "long",
@@ -67,7 +42,6 @@ export default async function PaydayDetailPage({
       })}
       dateLabel={formatDate(payday.date, context.locale)}
       templateName={templates.find((template) => template.id === payday.templateId)?.name ?? null}
-      needsBalances={needsBalances}
       canWrite={context.role !== "viewer"}
       payday={{
         id: payday.id,
@@ -79,6 +53,7 @@ export default async function PaydayDetailPage({
         unassignedCents: payday.plan.unassignedCents,
         assignedCents: payday.plan.assignedCents,
         canClose: payday.canClose,
+        sources: payday.sources.map((source) => ({ accountId: source.accountId, amountCents: source.amountCents })),
         lines: payday.allocations.map((line) => ({
           id: line.id,
           label: line.label,
@@ -90,6 +65,7 @@ export default async function PaydayDetailPage({
           percentBps: line.percentBps,
           percentBasis: line.percentBasis,
           priority: line.priority,
+          sourceAccountId: line.sourceAccountId,
         })),
       }}
       envelopes={envelopes.map((envelope) => ({

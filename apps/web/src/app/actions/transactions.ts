@@ -7,6 +7,8 @@ import { domainKey, fail, nullableId, ok, runAction, type ActionState } from "@/
 import { requireWritableContext } from "@/lib/session";
 import { ApiError, api } from "@/lib/api";
 import type { ImportPreview, ImportResult } from "@/data/import";
+import { parseAmountToCents } from "@pocketly/domain/money";
+import { isIsoDate } from "@pocketly/domain/date";
 
 function refresh(transactionId?: string) {
   revalidatePath("/transactions");
@@ -209,5 +211,51 @@ export async function commitImportAction(
   });
 
   if (result.status === "success" && batchId) redirect("/transactions?imported=1");
+  return result;
+}
+
+/**
+ * Movimento scritto a mano: una spesa in contanti, un conto senza banca, o
+ * un'entrata da ripartire subito. Se la banca l'aveva gia letto, l'API fonde
+ * i due e lo dice: si torna ai movimenti con un avviso.
+ */
+export async function createTransactionAction(
+  _previous: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  let target: string | null = null;
+  const result = await runAction(async () => {
+    await requireWritableContext();
+    const kind = formData.get("kind") === "income" ? "income" : "expense";
+    const cents = parseAmountToCents(String(formData.get("amount") ?? ""));
+    if (cents === null || cents <= 0) return fail("errors.invalidAmount");
+    const date = String(formData.get("date") ?? "");
+    if (!isIsoDate(date)) return fail("errors.validation");
+    const accountId = String(formData.get("accountId") ?? "");
+    if (!accountId) return fail("errors.accountNotFound");
+    const description = String(formData.get("description") ?? "").trim();
+    if (!description) return fail("transactions.descriptionRequired");
+
+    const { id, merged } = await api.post<{ id: string; merged: boolean }>("/transactions", {
+      accountId,
+      date,
+      amount: kind === "income" ? cents : -cents,
+      description,
+      categoryId: nullableId.parse(formData.get("categoryId") ?? ""),
+      envelopeId: nullableId.parse(formData.get("envelopeId") ?? ""),
+      note: String(formData.get("note") ?? "").trim() || null,
+    });
+    refresh();
+    revalidatePath("/payday");
+    revalidatePath("/budget");
+    // Un'entrata da ripartire subito va dritta al giorno di paga.
+    target = merged
+      ? "/transactions?merged=1"
+      : formData.get("then") === "split" && kind === "income"
+        ? `/payday?transaction=${id}#start`
+        : "/transactions?created=1";
+    return ok();
+  });
+  if (result.status === "success" && target) redirect(target);
   return result;
 }

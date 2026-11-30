@@ -24,6 +24,8 @@ type Me = {
   user: RequestContext["user"];
   household: RequestContext["household"] | null;
   role: Role | null;
+  /** Household senza conti: l'onboarding non e finito. */
+  needsSetup?: boolean;
 };
 
 /** Utente e household della sessione, o null senza sessione. Una chiamata per richiesta. */
@@ -54,12 +56,20 @@ export const getContext = cache(async (): Promise<RequestContext | null> => {
   };
 });
 
-/** Per le pagine: senza sessione va al login, senza household all'onboarding. */
-export async function requireContext(): Promise<RequestContext> {
+/**
+ * Per le pagine: senza sessione va al login, senza household all'onboarding.
+ * Anche un household senza conti torna all'onboarding, che riprende dal passo
+ * dei conti: un'app vuota non sa dire da dove cominciare. `allowSetup` lascia
+ * passare le pagine da cui si puo partire in un altro modo (import, backup).
+ */
+export async function requireContext(options: { allowSetup?: boolean } = {}): Promise<RequestContext> {
   const session = await getSession();
   if (!session?.user) redirect("/login");
   const context = await getContext();
   if (!context) redirect("/onboarding");
+  if (!options.allowSetup && context.role !== "viewer" && (await getMe())?.needsSetup) {
+    redirect("/onboarding");
+  }
   return context;
 }
 

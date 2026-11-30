@@ -43,7 +43,7 @@ test("da telefono si completa l'onboarding e si legge la panoramica", async () =
   await page.getByRole("button", { name: "Crea account" }).click();
   await page.waitForURL("**/onboarding");
 
-  await page.getByLabel("Nome dell'household").fill("Casa di Marco");
+  await page.getByLabel("Nome della casa").fill("Casa di Marco");
   await page.getByRole("button", { name: "Avanti" }).click();
 
   await expect(page.getByRole("heading", { name: "Conti e Pocket" })).toBeVisible();
@@ -64,12 +64,16 @@ test("la barra di navigazione in basso raggiunge le sezioni principali", async (
   const bottomNav = page.locator("nav").filter({ hasText: "Movimenti" }).last();
   await expect(bottomNav).toBeVisible();
 
-  await bottomNav.getByRole("link", { name: "Conti" }).click();
+  await bottomNav.getByRole("link", { name: "Pocket", exact: true }).click();
   await page.waitForURL("**/accounts");
-  await expect(page.getByRole("heading", { name: "Conti e Pocket" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Pocket", exact: true })).toBeVisible();
 
-  await bottomNav.getByRole("link", { name: "Paga" }).click();
-  await page.waitForURL("**/payday");
+  await bottomNav.getByRole("link", { name: "Movimenti" }).click();
+  await page.waitForURL("**/transactions");
+
+  // Il "+" al centro scrive un movimento a mano.
+  await bottomNav.getByRole("link", { name: "Nuovo movimento" }).click();
+  await page.waitForURL("**/transactions/new");
 });
 
 test("nessuna pagina scorre in orizzontale a 375 px", async () => {
@@ -80,6 +84,8 @@ test("nessuna pagina scorre in orizzontale a 375 px", async () => {
     "/accounts/new",
     "/payday",
     "/transactions",
+    "/transactions?filter=toSplit",
+    "/transactions/new",
     "/transactions/import",
     "/goals",
     "/templates",

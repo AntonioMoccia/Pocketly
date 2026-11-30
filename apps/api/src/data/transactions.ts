@@ -1,7 +1,8 @@
 /**
  * Movimenti: lettura con filtri, categorizzazione, abbinamento dei giroconti.
  */
-import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { and, asc, desc, eq, gte, inArray, isNull, like, lte, notLike, or, sql } from "drizzle-orm";
 import { db } from "@api/db";
 import {
   accounts,
@@ -12,7 +13,8 @@ import {
   transferTodos,
 } from "@api/db/schema";
 import { applyRules, matchTransfers, suggestRule, type Rule } from "@pocketly/domain/rules";
-import { addMonths, endOfMonth, startOfMonth, today } from "@pocketly/domain/date";
+import { addDays, addMonths, endOfMonth, startOfMonth, today } from "@pocketly/domain/date";
+import { MATCH_DAYS, uniquePairs } from "@pocketly/domain/matching";
 import { DomainError } from "./accounts";
 
 export type TransactionRow = {
@@ -46,6 +48,8 @@ export type TransactionFilter = {
   /** Solo i movimenti ancora senza categoria. */
   uncategorized?: boolean;
   kind?: "expense" | "income" | "transfer";
+  /** Entrate non ancora ripartite: niente spostamenti, niente ignorati. */
+  toSplit?: boolean;
   limit?: number;
 };
 
@@ -77,6 +81,13 @@ export async function listTransactions(
   if (filter.categoryId) conditions.push(eq(transactions.categoryId, filter.categoryId));
   if (filter.uncategorized) conditions.push(isNull(transactions.categoryId));
   if (filter.kind) conditions.push(eq(transactions.kind, filter.kind));
+  if (filter.toSplit) {
+    conditions.push(sql`${transactions.amount} > 0`);
+    conditions.push(isNull(transactions.incomeEventId));
+    conditions.push(isNull(transactions.transferGroupId));
+    conditions.push(eq(transactions.ignored, false));
+    conditions.push(sql`${transactions.kind} <> 'transfer'`);
+  }
 
   const rows = await db
     .select({
@@ -250,6 +261,165 @@ export async function setTransactionIgnored(
     .update(transactions)
     .set({ ignored })
     .where(and(eq(transactions.id, transactionId), eq(transactions.householdId, householdId)));
+}
+
+// ---------------------------------------------------------------------------
+// Movimenti scritti a mano
+// ---------------------------------------------------------------------------
+
+/** Impronta dei movimenti scritti a mano: la banca non la usa mai. */
+export const MANUAL_REF_PREFIX = "manual:";
+
+export type ManualTransactionInput = {
+  accountId: string;
+  date: string;
+  /** Centesimi con il segno: negativo per una spesa. */
+  amount: number;
+  description: string;
+  categoryId: string | null;
+  /** Assente: decide la categoria. */
+  envelopeId?: string | null;
+  note: string | null;
+};
+
+/**
+ * Una spesa o un'entrata scritta a mano: contanti, un conto senza banca
+ * collegata, o una spesa che non si vuole aspettare. Se poi la banca legge lo
+ * stesso movimento, `mergeManualDuplicates` le fonde.
+ */
+export async function createManualTransaction(
+  householdId: string,
+  input: ManualTransactionInput,
+): Promise<string> {
+  const [account] = await db
+    .select({ id: accounts.id, currency: accounts.currency })
+    .from(accounts)
+    .where(and(eq(accounts.id, input.accountId), eq(accounts.householdId, householdId)))
+    .limit(1);
+  if (!account) throw new DomainError("accountNotFound");
+  if (input.amount === 0) throw new DomainError("validation");
+
+  const [created] = await db
+    .insert(transactions)
+    .values({
+      householdId,
+      accountId: account.id,
+      bookedDate: input.date,
+      amount: input.amount,
+      currency: account.currency.trim(),
+      description: input.description.trim(),
+      providerRef: `${MANUAL_REF_PREFIX}${randomUUID()}`,
+      kind: input.amount > 0 ? "income" : "expense",
+      note: input.note?.trim() || null,
+    })
+    .returning({ id: transactions.id });
+  if (!created) throw new DomainError("validation");
+
+  // La categoria porta con se il suo Pocket predefinito, come in un import.
+  if (input.categoryId || input.envelopeId) {
+    await categorizeTransaction(householdId, created.id, {
+      categoryId: input.categoryId,
+      ...(input.envelopeId !== undefined ? { envelopeId: input.envelopeId } : {}),
+    });
+  }
+  return created.id;
+}
+
+/**
+ * Fonde i movimenti scritti a mano con quelli arrivati dopo dalla banca o da
+ * un import: resta la riga della banca, con categoria, Pocket, nota e
+ * ripartizione scelte a mano. Solo le coppie senza dubbi (vedi
+ * `uniquePairs`): un doppione visibile e meglio di due spese fuse per sbaglio.
+ */
+export async function mergeManualDuplicates(householdId: string): Promise<number> {
+  const manual = await db
+    .select({
+      id: transactions.id,
+      accountId: transactions.accountId,
+      date: transactions.bookedDate,
+      amount: transactions.amount,
+      categoryId: transactions.categoryId,
+      envelopeId: transactions.envelopeId,
+      incomeEventId: transactions.incomeEventId,
+      note: transactions.note,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.householdId, householdId),
+        like(transactions.providerRef, `${MANUAL_REF_PREFIX}%`),
+        isNull(transactions.transferGroupId),
+      ),
+    );
+  if (manual.length === 0) return 0;
+
+  const homes = await accountHomes(householdId);
+  const home = (accountId: string) => homes.get(accountId) ?? accountId;
+  const earliest = manual.reduce((min, row) => (row.date < min ? row.date : min), manual[0]!.date);
+
+  const read = await db
+    .select({
+      id: transactions.id,
+      accountId: transactions.accountId,
+      date: transactions.bookedDate,
+      amount: transactions.amount,
+      categoryId: transactions.categoryId,
+      envelopeId: transactions.envelopeId,
+      incomeEventId: transactions.incomeEventId,
+      note: transactions.note,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.householdId, householdId),
+        notLike(transactions.providerRef, `${MANUAL_REF_PREFIX}%`),
+        isNull(transactions.transferGroupId),
+        gte(transactions.bookedDate, addDays(earliest, -MATCH_DAYS)),
+      ),
+    );
+
+  const pairs = uniquePairs(
+    manual.map((row) => ({ id: row.id, home: home(row.accountId), date: row.date, amount: row.amount })),
+    read.map((row) => ({ id: row.id, home: home(row.accountId), date: row.date, amount: row.amount })),
+  );
+  const manualById = new Map(manual.map((row) => [row.id, row]));
+  const readById = new Map(read.map((row) => [row.id, row]));
+
+  for (const [manualId, readId] of pairs) {
+    const mine = manualById.get(manualId)!;
+    const bank = readById.get(readId)!;
+    await db.transaction(async (tx) => {
+      await tx
+        .update(transactions)
+        .set({
+          categoryId: mine.categoryId ?? bank.categoryId,
+          envelopeId: mine.envelopeId ?? bank.envelopeId,
+          incomeEventId: bank.incomeEventId ?? mine.incomeEventId,
+          note: mine.note ?? bank.note,
+        })
+        .where(eq(transactions.id, bank.id));
+      await tx.delete(transactions).where(eq(transactions.id, mine.id));
+    });
+  }
+  return pairs.length;
+}
+
+export async function transactionExists(householdId: string, transactionId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: transactions.id })
+    .from(transactions)
+    .where(and(eq(transactions.id, transactionId), eq(transactions.householdId, householdId)))
+    .limit(1);
+  return Boolean(row);
+}
+
+/** Per ogni conto, il conto principale: un Pocket conta come il suo conto. */
+export async function accountHomes(householdId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ id: accounts.id, parentId: accounts.parentId })
+    .from(accounts)
+    .where(eq(accounts.householdId, householdId));
+  return new Map(rows.map((row) => [row.id, row.parentId ?? row.id]));
 }
 
 // ---------------------------------------------------------------------------

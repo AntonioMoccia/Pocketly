@@ -2,12 +2,13 @@ import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { requireContext } from "@/lib/session";
-import { coverageFor, envelopeTransactions, getEnvelope } from "@/data/envelopes";
+import { coverageFor, envelopeTransactions, getEnvelope, listEnvelopes } from "@/data/envelopes";
 import { formatMoney } from "@pocketly/domain/money";
 import { formatDate, startOfMonth, today } from "@pocketly/domain/date";
 import { Badge, Card, EmptyState, PageHeader, cn } from "@/components/ui";
 import { EnvelopeBar } from "@/components/charts";
 import { CoverPanel } from "./cover-panel";
+import { LeftoverForm } from "./leftover-form";
 
 import { BackLink } from "@/components/back-link";
 
@@ -32,10 +33,12 @@ export default async function EnvelopePage({
   // pagina. Restano qui solo le buste virtuali, che non hanno un conto.
   if (envelope.kind === "real") redirect(`/accounts/${envelope.accountId}`);
 
-  const [spending, coverage] = await Promise.all([
+  const [spending, coverage, allEnvelopes] = await Promise.all([
     envelopeTransactions(id, month),
     coverageFor(id, month),
+    listEnvelopes(),
   ]);
+  const canWrite = context.role !== "viewer";
 
   const currency = envelope.accountCurrency;
   const monthLabel = new Intl.DateTimeFormat(context.locale, {
@@ -137,6 +140,7 @@ export default async function EnvelopePage({
           </Card>
         </div>
 
+        <div className="space-y-4">
         {envelope.overspent ? (
           // Come nell'app: il viewer non copre lo sforamento.
           context.role === "viewer" ? null : (
@@ -164,6 +168,22 @@ export default async function EnvelopePage({
             <p className="mt-1 text-sm text-ink-secondary">{t("healthyDesc")}</p>
           </Card>
         )}
+        <LeftoverForm
+          envelope={{
+            id: envelope.id,
+            name: envelope.name,
+            kind: envelope.kind,
+            accountId: envelope.accountId,
+            color: envelope.color,
+            leftoverPolicy: envelope.leftoverPolicy,
+            sweepToEnvelopeId: envelope.sweepToEnvelopeId,
+          }}
+          options={allEnvelopes
+            .filter((row) => !row.archived)
+            .map((row) => ({ id: row.id, name: row.name, mainAccountName: row.mainAccountName }))}
+          canWrite={canWrite}
+        />
+        </div>
       </div>
     </div>
   );

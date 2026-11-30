@@ -7,6 +7,9 @@ import { listEnvelopes } from "@/data/envelopes";
 import { listGoals } from "@/data/goals";
 import { openPayday } from "@/data/payday";
 import { listTodo } from "@/data/todo";
+import { listTransactions } from "@/data/transactions";
+import { listIncomes } from "@/data/payday";
+import { GettingStartedCard, setupComplete } from "./getting-started";
 import { TodoCard } from "./todo-card";
 import { buildAccountTree, flattenTree, ACCOUNT_CATEGORIES } from "@pocketly/domain/networth";
 import { formatMoney } from "@pocketly/domain/money";
@@ -36,7 +39,7 @@ export default async function OverviewPage({
   // Il mese del budget segue il fuso dell'household, come nell'app.
   const budgetMonth = startOfMonth(today(household.timezone));
 
-  const [netWorth, history, previous, accounts, envelopes, goals, payday, todo] =
+  const [netWorth, history, previous, accounts, envelopes, goals, payday, todo, firstTransaction, firstIncome] =
     await Promise.all([
       currentNetWorth(currency),
       netWorthHistory(6),
@@ -46,7 +49,15 @@ export default async function OverviewPage({
       listGoals(currency),
       openPayday(),
       listTodo(),
+      listTransactions({ limit: 1 }),
+      listIncomes(1),
     ]);
+  const setup = {
+    hasAccounts: accounts.length > 0,
+    hasTransactions: firstTransaction.length > 0,
+    hasIncomes: firstIncome.length > 0,
+  };
+  const settingUp = !setupComplete(setup);
 
   const delta = previous ? netWorth.totalCents - previous.total : null;
   // I saldi si aggiornano sui Pocket: e li che si guarda se sono vecchi.
@@ -79,21 +90,21 @@ export default async function OverviewPage({
       <header className="mb-1">
         <p className="text-sm text-ink-muted">{formatDate(now, locale, "long")}</p>
         <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">
-          {todo.length > 0
-            ? t("greetingAttention", { name: firstName(context.user.name) })
-            : t("greetingCalm", { name: firstName(context.user.name) })}
+          {settingUp
+            ? t("greetingStart", { name: firstName(context.user.name) })
+            : todo.length > 0
+              ? t("greetingAttention", { name: firstName(context.user.name) })
+              : t("greetingCalm", { name: firstName(context.user.name) })}
         </h1>
       </header>
 
-      {canWrite ? (
+      {/* "Saldi" solo se ci sono conti da aggiornare a mano. "Ripartisci
+          entrata" sta una volta sola, nella scheda della prossima entrata. */}
+      {canWrite && todo.some((item) => item.type === "balances") ? (
         <div className="flex flex-wrap gap-2">
-          {/* "Saldi" solo se ci sono conti da aggiornare a mano. */}
-          {todo.some((item) => item.type === "balances") ? (
-            <LinkButton href="/accounts/balances" variant="secondary">
-              {tNav("balances")}
-            </LinkButton>
-          ) : null}
-          <LinkButton href="/payday">{t("startPayday")}</LinkButton>
+          <LinkButton href="/accounts/balances" variant="secondary">
+            {tNav("balances")}
+          </LinkButton>
         </div>
       ) : null}
 
@@ -104,7 +115,9 @@ export default async function OverviewPage({
       {(await searchParams).done === "categorize" ? (
         <Alert tone="good">{t("categorizeDone")}</Alert>
       ) : null}
-      <TodoCard items={todo} locale={locale} currency={currency} />
+      {settingUp ? <GettingStartedCard progress={setup} canWrite={canWrite} /> : null}
+      {/* "Tutto a posto" non si dice a un'app ancora da riempire. */}
+      {settingUp && todo.length === 0 ? null : <TodoCard items={todo} locale={locale} currency={currency} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Card className="p-5">
@@ -283,7 +296,7 @@ async function BudgetCard({
     <Card className="p-5">
       <div className="mb-3 flex items-center justify-between gap-3">
         <CardTitle className="first-letter:uppercase">{t("homeTitle", { month: monthLabel })}</CardTitle>
-        <Link href="/budget" className="text-sm font-semibold text-accent hover:underline">
+        <Link href="/accounts" className="text-sm font-semibold text-accent hover:underline">
           {t("seeBudget")}
         </Link>
       </div>

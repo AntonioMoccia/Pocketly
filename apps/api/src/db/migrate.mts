@@ -18,7 +18,9 @@ const MIGRATIONS_FOLDER = path.join(
 const LOCK_KEY = 8_273_461_209;
 
 async function main() {
-  const url = process.env.DATABASE_URL;
+  // Il lock applicativo vuole una sessione vera: dietro un pooler in modalita
+  // transazione (Neon) serve la connessione diretta.
+  const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
   if (!url) {
     console.error("DATABASE_URL non impostata.");
     process.exit(1);

@@ -29,7 +29,8 @@ const schema = z.object({
   TZ: z.string().default("Europe/Rome"),
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   /** Disattiva i job pianificati (utile nei test e in CI). */
-  DISABLE_JOBS: z.coerce.boolean().default(false),
+  /** `z.coerce.boolean()` leggerebbe anche "false" come vero: stringbool no. */
+  DISABLE_JOBS: z.stringbool().default(false),
 });
 
 export type Env = z.infer<typeof schema>;
