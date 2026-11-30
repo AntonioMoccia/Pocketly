@@ -278,7 +278,9 @@ export default async function AccountsPage() {
                             </span>
                           </Link>
 
-                          {pockets.length > 0 ? (
+                          {/* "+ Pocket" anche sotto un conto che non ne ha ancora: e da qui
+                              che si crea il primo. */}
+                          {pockets.length > 0 || canWrite ? (
                             <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                               {pockets.map((pocket, index) => (
                                 <li key={pocket.id}>

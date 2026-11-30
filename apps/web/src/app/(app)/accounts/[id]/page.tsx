@@ -29,6 +29,7 @@ import { cn, pocketDot } from "@/components/ui";
 import { coverageFor, listEnvelopes } from "@/data/envelopes";
 import { EnvelopeBar } from "@/components/charts";
 import { CoverPanel } from "../../envelopes/[id]/cover-panel";
+import { LeftoverForm } from "../../envelopes/[id]/leftover-form";
 import { archiveAccountAction, deleteAccountAction } from "@/app/actions/accounts";
 import { ConfirmButton } from "@/components/confirm-button";
 
@@ -176,6 +177,24 @@ export default async function AccountDetailPage({
             <p className="mt-3 text-sm font-medium text-critical">{t("budgetOverspent")}</p>
           ) : null}
         </Card>
+      ) : null}
+
+      {budget && !account.isDefault ? (
+        <LeftoverForm
+          envelope={{
+            id: budget.id,
+            name: budget.name,
+            kind: budget.kind,
+            accountId: budget.accountId,
+            color: budget.color,
+            leftoverPolicy: budget.leftoverPolicy,
+            sweepToEnvelopeId: budget.sweepToEnvelopeId,
+          }}
+          options={envelopes
+            .filter((envelope) => !envelope.archived)
+            .map((envelope) => ({ id: envelope.id, name: envelope.name, mainAccountName: envelope.mainAccountName }))}
+          canWrite={canWrite}
+        />
       ) : null}
 
       {budget?.overspent && coverage && canWrite ? (

@@ -13,7 +13,7 @@ import { listAccounts } from "@/data/accounts";
 import { listCategories } from "@/data/categories";
 import { formatMoney } from "@pocketly/domain/money";
 import { startOfMonth, today } from "@pocketly/domain/date";
-import { Badge, Button, Card, EmptyState, LinkButton, PageHeader, cn, pocketDot } from "@/components/ui";
+import { Alert, Badge, Button, Card, EmptyState, LinkButton, PageHeader, cn, pocketDot } from "@/components/ui";
 import { EnvelopeBar } from "@/components/charts";
 import { settleTransferAction } from "@/app/actions/transactions";
 import { FilterSelect } from "./filter-select";
@@ -34,7 +34,7 @@ type T = Awaited<ReturnType<typeof getTranslations<"transactions">>>;
 export default async function TransactionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ filter?: string; account?: string; envelope?: string; category?: string }>;
+  searchParams: Promise<{ filter?: string; account?: string; envelope?: string; category?: string; created?: string; merged?: string }>;
 }) {
   const context = await requireContext();
   const t = await getTranslations("transactions");
@@ -145,8 +145,20 @@ export default async function TransactionsPage({
       <PageHeader
         eyebrow={t("eyebrow", { count: rows.length })}
         title={t("title")}
-        actions={canWrite ? <LinkButton href="/transactions/import">{t("import")}</LinkButton> : undefined}
+        actions={
+          canWrite ? (
+            <div className="flex flex-wrap gap-2">
+              <LinkButton href="/transactions/import" variant="secondary">
+                {t("importShort")}
+              </LinkButton>
+              <LinkButton href="/transactions/new">{t("newButton")}</LinkButton>
+            </div>
+          ) : undefined
+        }
       />
+
+      {query.merged ? <Alert tone="good">{t("mergedNotice")}</Alert> : null}
+      {query.created ? <Alert tone="good">{t("createdNotice")}</Alert> : null}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
@@ -198,7 +210,16 @@ export default async function TransactionsPage({
             <EmptyState
               title={t("empty")}
               description={t("emptyDesc")}
-              action={canWrite ? <LinkButton href="/transactions/import">{t("import")}</LinkButton> : undefined}
+              action={
+                canWrite ? (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <LinkButton href="/transactions/new">{t("newButton")}</LinkButton>
+                    <LinkButton href="/transactions/import" variant="secondary">
+                      {t("import")}
+                    </LinkButton>
+                  </div>
+                ) : undefined
+              }
             />
           ) : (
             // Su desktop scorre la card, non la pagina; su mobile scorre la pagina.

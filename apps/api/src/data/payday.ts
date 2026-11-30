@@ -5,9 +5,11 @@
  * lasciare a meta e riprendere dal telefono. La regola che non si piega e
  * quella di chiusura: "da assegnare" a 0 e ogni riga spuntata.
  */
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { db } from "@api/db";
 import { allocations, envelopes, households, incomeEvents, transactions } from "@api/db/schema";
+import { addDays, today } from "@pocketly/domain/date";
+import { MATCH_DAYS, uniquePairs } from "@pocketly/domain/matching";
 import {
   canClosePayday,
   computeAllocation,
@@ -21,6 +23,7 @@ import { reconcileAllocations } from "@pocketly/domain/reconcile";
 import { listAccounts } from "./accounts";
 import { saveNetWorthSnapshot } from "./networth";
 import { templateLines } from "./templates";
+import { accountHomes, mergeManualDuplicates } from "./transactions";
 
 export type IncomeInput = {
   date: string;
@@ -84,7 +87,7 @@ export async function createIncome(
   const lines = input.templateId ? await templateLines(input.templateId) : [];
   const plan = computeAllocation(input.amount, lines);
 
-  return db.transaction(async (tx) => {
+  const incomeId = await db.transaction(async (tx) => {
     const [income] = await tx
       .insert(incomeEvents)
       .values({
@@ -134,6 +137,11 @@ export async function createIncome(
     }
     return income.id;
   });
+
+  // Scritta a mano prima che la banca la legga: se l'accredito c'e gia, si
+  // lega subito, cosi non torna tra le entrate da ripartire.
+  if (!input.transactionId) await linkIncomeCredits(householdId);
+  return incomeId;
 }
 
 export async function getPayday(householdId: string, incomeId: string): Promise<Payday | null> {
@@ -518,4 +526,72 @@ export async function reconcileOpenIncomes(
     if (closed > 0) await saveNetWorthSnapshot(householdId, household?.baseCurrency.trim() ?? "EUR");
   }
   return { ticked, closed };
+}
+
+/** Quanto indietro guardare per legare un'entrata scritta a mano all'accredito. */
+const LINK_LOOKBACK_DAYS = 90;
+
+/**
+ * Lega le entrate scritte a mano (senza movimento) all'accredito che la banca
+ * o un import leggono dopo: stesso conto, stesso importo, date vicine. Senza,
+ * lo stesso stipendio tornerebbe tra le entrate da ripartire.
+ */
+export async function linkIncomeCredits(householdId: string): Promise<number> {
+  const since = addDays(today(), -LINK_LOOKBACK_DAYS);
+  const open = await db
+    .select({ id: incomeEvents.id, accountId: incomeEvents.accountId, date: incomeEvents.date, amount: incomeEvents.amount })
+    .from(incomeEvents)
+    .where(
+      and(
+        eq(incomeEvents.householdId, householdId),
+        isNotNull(incomeEvents.accountId),
+        gte(incomeEvents.date, since),
+        sql`not exists (select 1 from ${transactions} where ${transactions.incomeEventId} = ${incomeEvents.id})`,
+      ),
+    );
+  if (open.length === 0) return 0;
+
+  const credits = await db
+    .select({ id: transactions.id, accountId: transactions.accountId, date: transactions.bookedDate, amount: transactions.amount })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.householdId, householdId),
+        gt(transactions.amount, 0),
+        isNull(transactions.incomeEventId),
+        isNull(transactions.transferGroupId),
+        eq(transactions.ignored, false),
+        ne(transactions.kind, "transfer"),
+        gte(transactions.bookedDate, addDays(since, -MATCH_DAYS)),
+      ),
+    );
+
+  const homes = await accountHomes(householdId);
+  const home = (accountId: string) => homes.get(accountId) ?? accountId;
+  const pairs = uniquePairs(
+    open.map((row) => ({ id: row.id, home: home(row.accountId!), date: row.date, amount: row.amount })),
+    credits.map((row) => ({ id: row.id, home: home(row.accountId), date: row.date, amount: row.amount })),
+  );
+
+  let linked = 0;
+  for (const [incomeId, transactionId] of pairs) {
+    const updated = await db
+      .update(transactions)
+      .set({ incomeEventId: incomeId })
+      .where(and(eq(transactions.id, transactionId), isNull(transactions.incomeEventId)))
+      .returning({ id: transactions.id });
+    linked += updated.length;
+  }
+  return linked;
+}
+
+/**
+ * Dopo un import o un sync: le spese e le entrate scritte a mano si fondono
+ * con le righe della banca, e le entrate ripartite a mano trovano il loro
+ * accredito.
+ */
+export async function matchManualEntries(householdId: string): Promise<{ merged: number; linked: number }> {
+  const merged = await mergeManualDuplicates(householdId);
+  const linked = await linkIncomeCredits(householdId);
+  return { merged, linked };
 }

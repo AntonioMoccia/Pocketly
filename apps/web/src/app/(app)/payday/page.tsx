@@ -125,7 +125,16 @@ export default async function PaydayPage({
         </Card>
       ) : null}
 
-      {canWrite ? (
+      {canWrite && accounts.length === 0 ? (
+        // Senza conti la ripartizione non ha dove mandare i soldi.
+        <Card className="p-5">
+          <EmptyState
+            title={t("noAccountsTitle")}
+            description={t("noAccountsDesc")}
+            action={<LinkButton href="/accounts/new">{t("noAccountsAction")}</LinkButton>}
+          />
+        </Card>
+      ) : canWrite ? (
         <div id="start">
           <StartPaydayForm
             // Cambiando origine il modulo riparte dai nuovi valori.

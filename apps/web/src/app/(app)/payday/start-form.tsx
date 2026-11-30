@@ -57,7 +57,8 @@ export function StartPaydayForm({
     templateFor(prefill?.kind ?? "salary")?.id ?? "none",
   );
   const [touchedTemplate, setTouchedTemplate] = useState(false);
-  const [accountId, setAccountId] = useState<string | null>(prefill?.accountId ?? null);
+  // Un'entrata arriva sempre su un conto: si propone il primo, si cambia.
+  const [accountId, setAccountId] = useState<string | null>(prefill?.accountId ?? accounts[0]?.id ?? null);
 
   const suggested = templateFor(kind);
 

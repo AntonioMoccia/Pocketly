@@ -113,6 +113,8 @@
     "step2Title": "Conti e Pocket",
     "step2Desc": "Aggiungi i conti che usi, con il saldo di oggi. I Pocket vanno sotto il conto che li contiene: sul conto scrivi solo i soldi fuori dai Pocket, finiscono nel suo Pocket Principale.",
     "step2Help": "Puoi aggiungerne altri quando vuoi: nulla di quello che scrivi qui è definitivo.",
+    "step2Import": "Hai già il budget su Notion o un backup di Pocketly?",
+    "step2ImportLink": "Importalo dalle impostazioni",
     "accountNamePlaceholder": "Conto operativo",
     "pocketNamePlaceholder": "Nome del Pocket",
     "addAccount": "Aggiungi conto",
@@ -175,7 +177,20 @@
     "transfersTodo": "{count, plural, =1 {Un giroconto da fare} other {# giroconti da fare}}",
     "toCategorize": "{count, plural, =1 {Un movimento da categorizzare} other {# movimenti da categorizzare}}",
     "missingRates": "Mancano i tassi di cambio per {currencies}: quei conti restano fuori dai totali.",
-    "categorizeDone": "Coda finita: tutti i movimenti sono categorizzati."
+    "categorizeDone": "Coda finita: tutti i movimenti sono categorizzati.",
+    "greetingStart": "Ciao {name}, iniziamo.",
+    "setupTitle": "Tre passi per partire",
+    "setupProgress": "{done} di {total}",
+    "setupDone": "fatto",
+    "setupAccounts": "Aggiungi conti e Pocket",
+    "setupAccountsDesc": "Nome e saldo di oggi. I Pocket li metti sotto il conto che li contiene.",
+    "setupAccountsAction": "Vai ai conti",
+    "setupTransactions": "Scrivi o importa i movimenti",
+    "setupTransactionsDesc": "Una spesa a mano, oppure l'estratto conto in CSV.",
+    "setupTransactionsAction": "Scrivi un movimento",
+    "setupIncome": "Ripartisci la prima entrata",
+    "setupIncomeDesc": "Quando arriva lo stipendio, dividilo tra i Pocket.",
+    "setupIncomeAction": "Ripartisci un'entrata"
   },
   "accounts": {
     "title": "Conti e Pocket",
@@ -276,11 +291,35 @@
     "noMovements": "Nessun movimento su questo conto: arrivano dalla banca collegata o importando un estratto conto.",
     "movementTransfer": "Giroconto",
     "movementUncategorized": "Da categorizzare",
-    "sourcePocketsVirtual": "Pocket virtuali",
+    "sourcePocketsVirtual": "Pocket nell'app",
     "budgetAssigned": "Assegnato questo mese",
     "budgetSpent": "Speso",
     "budgetAvailable": "Disponibile",
-    "budgetOverspent": "Hai speso più di quanto assegnato: coprilo da un altro Pocket qui sotto."
+    "budgetOverspent": "Hai speso più di quanto assegnato: coprilo da un altro Pocket qui sotto.",
+    "newPocketIn": "Nuovo Pocket in {account}",
+    "newPocketDesc": "Un nome, dove stanno i soldi e cosa fare degli avanzi.",
+    "pocketName": "Nome",
+    "pocketNamePlaceholder": "Viaggi, Bollo, Regali…",
+    "pocketWhere": "Dove stanno i soldi?",
+    "pocketInBank": "In banca",
+    "pocketInBankDesc": "Esiste anche in {account}, come i Pocket di Revolut. Scrivi il saldo che vedi nella sua app.",
+    "pocketInApp": "Nell'app",
+    "pocketInAppDesc": "Una parte del saldo principale di {account}. Il disponibile lo calcolo io da quanto assegni e spendi.",
+    "pocketInAppStart": "Parte da 0: lo riempi con la prossima ripartizione o spostando soldi da un altro Pocket.",
+    "pocketBankLinked": "Il conto è collegato alla banca: il saldo lo leggo da lì al prossimo aggiornamento.",
+    "pocketBalance": "Saldo di oggi",
+    "pocketBalanceHint": "Facoltativo: lo aggiorni quando vuoi.",
+    "pocketInvalidBalance": "Saldo non valido",
+    "pocketLeftover": "Avanzi a fine mese",
+    "pocketAccumulate": "Restano nel Pocket",
+    "pocketAccumulateDesc": "Per spese che arrivano ogni tanto, come un viaggio o il bollo.",
+    "pocketSweep": "Vanno in un altro Pocket",
+    "pocketSweepDesc": "Per le spese del mese: quello che avanza lo sposto io.",
+    "pocketSweepTo": "In quale Pocket",
+    "pocketSweepChoose": "Scegli un Pocket",
+    "sweepTargetRequired": "Scegli il Pocket dove vanno gli avanzi.",
+    "pocketCreate": "Crea Pocket",
+    "pocketFullForm": "Preferisci scegliere tipo, categoria e valuta? Usa il modulo completo"
   },
   "balances": {
     "title": "Aggiorna saldi",
@@ -405,7 +444,10 @@
     "splitDone": "Entrata già ripartita",
     "splitDoneDesc": "La ripartizione è legata a questo movimento.",
     "splitOpen": "Apri la ripartizione",
-    "templateTitle": "Modello «{name}»"
+    "templateTitle": "Modello «{name}»",
+    "noAccountsTitle": "Prima servono i conti",
+    "noAccountsDesc": "Un'entrata si divide tra i Pocket dei tuoi conti: aggiungine almeno uno.",
+    "noAccountsAction": "Aggiungi un conto"
   },
   "templates": {
     "title": "Modelli di ripartizione",
@@ -524,8 +566,8 @@
     "envelopesTitle": "Pocket · {month}",
     "noEnvelopes": "Nessun Pocket: crealo dalla pagina Conti e Pocket.",
     "kinds": {
-      "real": "reale",
-      "virtual": "virtuale"
+      "real": "in banca",
+      "virtual": "nell'app"
     },
     "spentOf": "{spent} spesi su {assigned}",
     "moreEnvelopes": "Altri Pocket: {names}",
@@ -556,13 +598,37 @@
     "transferTitle": "Giroconto {from} → {to}",
     "transferMatched": "{count, plural, =1 {1 movimento, l'altro non è ancora arrivato} other {# movimenti abbinati}}",
     "transferExcludedChip": "Giroconto · escluso",
-    "filteredBy": "Solo {name}"
+    "filteredBy": "Solo {name}",
+    "newButton": "+ Movimento",
+    "importShort": "Importa",
+    "newTitle": "Nuovo movimento",
+    "newDesc": "Una spesa o un'entrata scritta a mano. Se poi la banca la legge, la unisco a questa.",
+    "newNoAccounts": "Prima aggiungi un conto: un movimento sta sempre su un conto.",
+    "newKind": "Tipo di movimento",
+    "newExpense": "Uscita",
+    "newIncome": "Entrata",
+    "newAmount": "Importo",
+    "newDate": "Data",
+    "newDescription": "Descrizione",
+    "newDescriptionPlaceholder": "Conad, benzina, cena…",
+    "newDescriptionIncomePlaceholder": "Stipendio, vendita Vinted…",
+    "newAccount": "Pagato da",
+    "newAccountIncome": "Arrivato su",
+    "newEnvelope": "Con i soldi del Pocket",
+    "newIncomeHelp": "Le entrate non scalano da un Pocket: le dividi tra i Pocket ripartendole.",
+    "newNote": "Nota (facoltativa)",
+    "newSaveAndSplit": "Salva e ripartisci",
+    "newSave": "Salva movimento",
+    "newMergeHelp": "Se la banca o un import leggono lo stesso movimento (stesso conto, stesso importo, pochi giorni di distanza), resta uno solo, con le tue scelte.",
+    "descriptionRequired": "Scrivi una descrizione: ti serve per riconoscerlo dopo.",
+    "createdNotice": "Movimento salvato.",
+    "mergedNotice": "La banca l'aveva già letto: l'ho unito al movimento che c'era, con le tue scelte."
   },
   "envelopes": {
     "backToTransactions": "Movimenti",
     "kinds": {
-      "real": "Pocket reale",
-      "virtual": "Pocket virtuale"
+      "real": "Pocket in banca",
+      "virtual": "Pocket nell'app"
     },
     "policyAccumulate": "Avanzi: accumula",
     "policySweep": "Avanzi: svuota",
@@ -588,7 +654,13 @@
     "coveredWithTransfer": "Sforamento coperto: ho aggiunto il giroconto da fare.",
     "noCoverage": "Nessun Pocket ha disponibile da cedere.",
     "leaveUncovered": "Oppure lascia da coprire: resterà segnalato.",
-    "back": "Indietro"
+    "back": "Indietro",
+    "leftoverTitle": "Avanzi a fine mese",
+    "leftoverDesc": "Quello che resta quando si chiude il mese.",
+    "leftoverAccumulate": "Restano nel Pocket",
+    "leftoverSweep": "Vanno in un altro Pocket",
+    "leftoverSweepTo": "In quale Pocket",
+    "leftoverSaved": "Salvato."
   },
   "budget": {
     "title": "Budget",
@@ -607,7 +679,7 @@
     "overspentNames": "Sforati: {names}",
     "allGood": "Nessun Pocket sforato questo mese.",
     "excludedCurrencies": "{count, plural, =1 {Un Pocket in un'altra valuta resta fuori dai totali.} other {# Pocket in altre valute restano fuori dai totali.}}",
-    "virtualGroup": "Pocket virtuali",
+    "virtualGroup": "Pocket nell'app",
     "groupAvailable": "Disponibile {amount}",
     "carryOverLine": "Riporto {amount}",
     "cover": "Copri",
@@ -836,7 +908,8 @@
     "nestedPocket": "Un Pocket sta dentro un conto, non dentro un altro Pocket.",
     "defaultPocketLocked": "Il Pocket di default resta legato al suo conto.",
     "accountHasPockets": "Un conto con i suoi Pocket non può diventare Pocket di un altro conto.",
-    "pocketNeedsAccount": "Un Pocket deve stare dentro un conto."
+    "pocketNeedsAccount": "Un Pocket deve stare dentro un conto.",
+    "invalidAmount": "Importo non valido"
   },
   "pwa": {
     "install": "Installa l'app",
@@ -958,7 +1031,7 @@
     "linking": "Abbinamento…",
     "linkPockets": "{count, plural, =1 {Abbina il Pocket} other {Abbina i # Pocket}}",
     "pocketsLinked": "{count, plural, =0 {Nessun Pocket abbinato.} =1 {1 Pocket abbinato: premi Aggiorna per leggere il saldo.} other {# Pocket abbinati: premi Aggiorna per leggere i saldi.}}",
-    "virtualPocketNote": "Pocket virtuale: la banca ha un solo conto, quindi il saldo di questo Pocket si calcola. Parte dall'ultimo saldo scritto a mano, sale con le ripartizioni e gli spostamenti e scende con le spese assegnate a lui (da regole, categorie o dalla coda «Da categorizzare»)."
+    "virtualPocketNote": "Pocket nell'app: la banca ha un solo conto, quindi il saldo di questo Pocket si calcola. Parte dall'ultimo saldo scritto a mano, sale con le ripartizioni e gli spostamenti e scende con le spese assegnate a lui (da regole, categorie o dalla coda «Da categorizzare»)."
   },
   "todo": {
     "title": "{count, plural, =1 {Da fare · 1} other {Da fare · #}}",

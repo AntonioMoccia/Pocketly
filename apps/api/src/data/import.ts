@@ -19,7 +19,8 @@ import {
 } from "@pocketly/domain/csv";
 import { applyRules } from "@pocketly/domain/rules";
 import { DomainError } from "./accounts";
-import { applyRulesToPending, deleteTransactions, detectTransfers, listRules } from "./transactions";
+import { applyRulesToPending, deleteTransactions, detectTransfers, listRules, mergeManualDuplicates } from "./transactions";
+import { linkIncomeCredits } from "./payday";
 
 export type PreviewRow = ParsedRow & {
   fingerprint: string;
@@ -200,8 +201,12 @@ export async function commitImport(
     return batch.id;
   });
 
+  // Le spese e le entrate scritte a mano diventano la riga del file. Le
+  // entrate ripartite a mano trovano l'accredito dopo i giroconti.
+  await mergeManualDuplicates(householdId);
   const transfersDetected = await detectTransfers(householdId);
   const categorized = await applyRulesToPending(householdId);
+  await linkIncomeCredits(householdId);
 
   return {
     batchId,

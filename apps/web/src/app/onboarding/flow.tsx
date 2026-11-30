@@ -264,6 +264,12 @@ function AccountsStep({
         </Button>
 
         <p className="text-xs text-ink-muted">{t("step2Help")}</p>
+        <p className="text-sm text-ink-secondary">
+          {t("step2Import")}{" "}
+          <a href="/settings?section=data" className="font-semibold text-accent hover:underline">
+            {t("step2ImportLink")}
+          </a>
+        </p>
 
         {state.status === "error" ? (
           <p className="text-sm font-medium text-critical" role="alert">
