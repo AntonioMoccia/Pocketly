@@ -12,6 +12,7 @@ import {
   disconnectConnection,
   getConnectionView,
   linkBankAccount,
+  setupConnectionAccounts,
   listBankInstitutions,
   listConnections,
   requireProvider,
@@ -79,6 +80,13 @@ export class BankController {
   @Post("callback")
   callback(@Ctx() ctx: RequestContext, @Body() body: unknown) {
     return completeConnection(ctx.household.id, ctx.user.id, callbackSchema.parse(body));
+  }
+
+  /** Porta in Pocketly i conti della banca: conti principali e i loro Pocket. */
+  @Writable()
+  @Post("connections/:id/setup")
+  setup(@Ctx() ctx: RequestContext, @Param("id") id: string) {
+    return setupConnectionAccounts(ctx.household.id, id);
   }
 
   @Writable()
