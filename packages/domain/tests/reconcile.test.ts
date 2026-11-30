@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { reconcileAllocations, type ReconcileAccount } from "../src/reconcile";
+import { assignSources, reconcileAllocations, type ReconcileAccount } from "../src/reconcile";
 
 const accounts: ReconcileAccount[] = [
   { id: "bper", parentId: null, isDefault: false, virtual: false },
@@ -92,5 +92,50 @@ describe("reconcileAllocations", () => {
       credits: [],
     });
     expect(result).toEqual([]);
+  });
+});
+
+describe("assignSources", () => {
+  const sources = [
+    { accountId: "bper", amountCents: 154200 },
+    { accountId: "rev", amountCents: 4000 },
+  ];
+
+  it("le righe sul conto di un accredito restano li, le altre partono dal conto con piu soldi", () => {
+    const result = assignSources(
+      [
+        { id: "fisse", accountId: "bper-main", plannedCents: 30500 },
+        { id: "sfizi", accountId: "rev-sfizi", plannedCents: 15000 },
+        { id: "auto", accountId: "rev-auto", plannedCents: 6000 },
+      ],
+      sources,
+      accounts,
+    );
+    expect(result.get("fisse")).toBe("bper");
+    // I due Pocket sono di Revolut: si riempiono dalla vendita arrivata li.
+    expect(result.get("sfizi")).toBe("rev");
+    expect(result.get("auto")).toBe("rev");
+  });
+
+  it("una riga su un terzo conto parte da quello a cui resta di piu", () => {
+    const result = assignSources(
+      [
+        { id: "fisse", accountId: "bper-main", plannedCents: 30500 },
+        { id: "fondo", accountId: "tr", plannedCents: 57200 },
+      ],
+      sources,
+      [...accounts, { id: "tr", parentId: null, isDefault: false, virtual: false }],
+    );
+    expect(result.get("fondo")).toBe("bper");
+  });
+
+  it("una riga sullo stesso conto della sua sorgente e fatta senza spostamento", () => {
+    const result = reconcileAllocations({
+      income: { accountId: "bper", date: "2026-11-27" },
+      accounts,
+      lines: [{ id: "rev", accountId: "rev", plannedCents: 4000, sourceAccountId: "rev" }],
+      credits: [],
+    });
+    expect(result).toEqual([{ allocationId: "rev", transactionId: null }]);
   });
 });

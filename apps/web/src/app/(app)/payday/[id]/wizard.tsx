@@ -26,7 +26,7 @@ import {
 } from "@/components/ui";
 import { GroupedPicker } from "@/components/grouped-picker";
 import { ConfirmButton } from "@/components/confirm-button";
-import { BalancesPanel, type BalanceAccount } from "../../accounts/balances-panel";
+import type { BalanceAccount } from "../../accounts/balances-panel";
 import { computeAllocation, type AllocationLineInput } from "@pocketly/domain/allocation";
 import { formatMoney, parseAmountToCents, toMajor } from "@pocketly/domain/money";
 
@@ -41,6 +41,8 @@ type Line = {
   percentBps: number;
   percentBasis: "gross" | "remaining";
   priority: number;
+  /** Conto da cui partono i soldi; null = quello dell'entrata. */
+  sourceAccountId: string | null;
 };
 
 type Envelope = {
@@ -63,8 +65,30 @@ export type PaydayView = {
   unassignedCents: number;
   assignedCents: number;
   canClose: boolean;
+  /** Conti da cui arrivano i soldi: piu di uno quando si accorpano entrate. */
+  sources: { accountId: string; amountCents: number }[];
   lines: Line[];
 };
+
+/**
+ * Dove stanno davvero i soldi: il Principale e i Pocket virtuali di un conto
+ * sono il conto stesso, tra loro non c'e niente da spostare.
+ */
+function homeOf(accounts: BalanceAccount[]) {
+  const byId = new Map(accounts.map((account) => [account.id, account]));
+  return (accountId: string) => {
+    const account = byId.get(accountId);
+    return account?.parentId && (account.isDefault || account.virtual) ? account.parentId : accountId;
+  };
+}
+
+function nameOf(accounts: BalanceAccount[], envelopes: Envelope[]) {
+  const names = new Map(accounts.map((account) => [account.id, account.name]));
+  for (const envelope of envelopes) {
+    if (!names.has(envelope.accountId)) names.set(envelope.accountId, envelope.accountName);
+  }
+  return (accountId: string | null) => (accountId ? (names.get(accountId) ?? "?") : "?");
+}
 
 
 export function PaydayWizard({
@@ -73,11 +97,9 @@ export function PaydayWizard({
   envelopes,
   accounts,
   locale,
-  today,
   title,
   dateLabel,
   templateName = null,
-  needsBalances = true,
   canWrite = true,
 }: {
   step: number;
@@ -85,21 +107,18 @@ export function PaydayWizard({
   envelopes: Envelope[];
   accounts: BalanceAccount[];
   locale: string;
-  today: string;
   title: string;
   dateLabel: string;
   /** Nome del modello applicato, per il titolo del passo 2. */
   templateName?: string | null;
-  /** Il passo Saldi serve solo se la ripartizione tocca conti aggiornati a mano. */
-  needsBalances?: boolean;
   /** Il viewer guarda soltanto: niente modifiche, spunte, chiusura. Come nell'app. */
   canWrite?: boolean;
 }) {
   const t = useTranslations("payday");
   const tCommon = useTranslations("common");
-  // Passi: Ripartizione e Bonifici; Saldi solo se serve. L'entrata si
-  // corregge dentro la ripartizione, non ha piu un passo a se.
-  const steps = needsBalances ? [2, 3, 4] : [2, 3];
+  // Passi: Ripartizione e Spostamenti. L'entrata si corregge dentro la
+  // ripartizione; i saldi da aggiornare li ricorda la Home.
+  const steps = [2, 3];
   const current = steps.includes(step) ? step : 2;
   const position = steps.indexOf(current) + 1;
 
@@ -178,21 +197,12 @@ export function PaydayWizard({
             </ConfirmButton>
           )}
         </>
-      ) : current === 3 ? (
+      ) : (
         <TransfersStep
           payday={payday}
           envelopes={envelopes}
-          locale={locale}
-          // Senza il passo Saldi la chiusura sta qui, sotto la checklist.
-          last={!needsBalances}
-          canWrite={canWrite}
-        />
-      ) : (
-        <BalancesStep
-          payday={payday}
           accounts={accounts}
           locale={locale}
-          today={today}
           canWrite={canWrite}
         />
       )}
@@ -271,9 +281,12 @@ function AllocationStep({
         percentBps: 0,
         percentBasis: "gross",
         priority: rows.length + 1,
+        sourceAccountId: null,
       },
     ]);
   }
+  const multiSource = payday.sources.length > 1;
+  const accountName = nameOf(accounts, envelopes);
 
   return (
     <form action={action} className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
@@ -426,6 +439,25 @@ function AllocationStep({
                     value="0"
                   />
                 )}
+                {multiSource ? (
+                  // Entrate da piu conti: ogni riga dice da dove partono i soldi.
+                  <label className="flex items-center gap-2 px-1 text-xs text-ink-muted sm:col-span-4">
+                    <span className="shrink-0">{t("sourceLabel")}</span>
+                    <Select
+                      name={`line.${index}.sourceAccountId`}
+                      value={line.sourceAccountId ?? ""}
+                      onChange={(event) => update(line.id, { sourceAccountId: event.target.value || null })}
+                      className="h-8 w-auto min-w-40 border-transparent bg-transparent text-xs"
+                    >
+                      <option value="">{t("sourceAuto")}</option>
+                      {payday.sources.map((source) => (
+                        <option key={source.accountId} value={source.accountId}>
+                          {accountName(source.accountId)}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                ) : null}
               </li>
             );
           })}
@@ -460,6 +492,21 @@ function AllocationStep({
             {readOnly ? null : (
               <p className="text-xs text-ink-muted">{t("amountChangeHint")}</p>
             )}
+            {multiSource ? (
+              <div className="rounded-chip bg-surface-2 px-3 py-2 text-xs">
+                <p className="font-semibold text-ink-secondary">{t("sourcesTitle")}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {payday.sources.map((source) => (
+                    <li key={source.accountId} className="flex justify-between gap-3">
+                      <span className="truncate text-ink-muted">{accountName(source.accountId)}</span>
+                      <span className="tabular font-semibold text-ink">
+                        {formatMoney(source.amountCents, payday.currency, locale, { compact: true })}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
             <div className="flex justify-between gap-3">
               <dt className="text-ink-secondary">{t("assigned")}</dt>
               <dd className="tabular font-semibold text-ink">
@@ -554,17 +601,8 @@ function TransferSummary({
 }) {
   const t = useTranslations("payday");
   const envelopeById = new Map(envelopes.map((envelope) => [envelope.id, envelope]));
-  const accountById = new Map(accounts.map((account) => [account.id, account]));
-  const accountName = new Map(accounts.map((account) => [account.id, account.name]));
-  for (const envelope of envelopes) {
-    if (!accountName.has(envelope.accountId)) accountName.set(envelope.accountId, envelope.accountName);
-  }
-  // Dove stanno davvero i soldi: il Principale e i Pocket virtuali di un conto
-  // collegato sono il conto stesso, verso di loro non c'e bonifico da fare.
-  const home = (accountId: string) => {
-    const account = accountById.get(accountId);
-    return account?.parentId && (account.isDefault || account.virtual) ? account.parentId : accountId;
-  };
+  const home = homeOf(accounts);
+  const accountName = nameOf(accounts, envelopes);
 
   const plan = computeAllocation(
     amountCents,
@@ -579,36 +617,68 @@ function TransferSummary({
       priority: line.priority,
     })),
   );
+  const sourceById = new Map(lines.map((line) => [line.id, line.sourceAccountId]));
 
-  const groups = new Map<string, number>();
+  // Un movimento per coppia di conti: quello che conta per spostare i soldi
+  // non e la riga del budget ma quanto va da una banca all'altra.
+  const groups = new Map<string, { from: string | null; to: string; amount: number }>();
   for (const line of plan.lines) {
     if (!line.envelopeId || line.plannedCents === 0) continue;
     const envelope = envelopeById.get(line.envelopeId);
     if (!envelope) continue;
-    const key = home(envelope.accountId);
-    groups.set(key, (groups.get(key) ?? 0) + line.plannedCents);
+    const sourceId = sourceById.get(line.id) ?? payday.accountId;
+    const from = sourceId ? home(sourceId) : null;
+    const to = home(envelope.accountId);
+    const key = `${from ?? "?"}>${to}`;
+    const group = groups.get(key) ?? { from, to, amount: 0 };
+    group.amount += line.plannedCents;
+    groups.set(key, group);
   }
 
   if (groups.size === 0) return null;
-  const source = payday.accountId ? home(payday.accountId) : null;
+
+  // Una riga parte da un conto solo: se le righe non tornano con quanto
+  // arriva su ogni conto, lo si dice, cosi l'avanzo non resta fermo li.
+  const mismatches =
+    payday.sources.length > 1
+      ? payday.sources.flatMap((source) => {
+          const used = plan.lines
+            .filter((line) => (sourceById.get(line.id) ?? payday.accountId) === source.accountId)
+            .reduce((total, line) => total + line.plannedCents, 0);
+          return used === source.amountCents ? [] : [{ accountId: source.accountId, used, amount: source.amountCents }];
+        })
+      : [];
 
   return (
     <Card tone="accent" className="p-5">
       <h3 className="font-bold text-ink">{t("transfersToDo")}</h3>
       <ul className="mt-3 space-y-2 text-sm">
-        {[...groups.entries()].map(([accountId, amount]) => (
-          <li key={accountId} className="flex items-center justify-between gap-3">
+        {[...groups.entries()].map(([key, group]) => (
+          <li key={key} className="flex items-center justify-between gap-3">
             <span className="min-w-0 truncate text-ink-secondary">
-              {source && accountId === source
-                ? t("staysOn", { account: accountName.get(accountId) ?? "" })
-                : `${source ? `${accountName.get(source) ?? "?"} → ` : ""}${accountName.get(accountId) ?? ""}`}
+              {group.from === group.to
+                ? t("staysOn", { account: accountName(group.to) })
+                : `${group.from ? `${accountName(group.from)} → ` : ""}${accountName(group.to)}`}
             </span>
             <span className="tabular shrink-0 font-bold text-ink">
-              {formatMoney(amount, payday.currency, locale, { compact: true })}
+              {formatMoney(group.amount, payday.currency, locale, { compact: true })}
             </span>
           </li>
         ))}
       </ul>
+      {mismatches.length > 0 ? (
+        <ul className="mt-3 space-y-1 border-t border-border pt-3 text-xs text-ink-secondary">
+          {mismatches.map((item) => (
+            <li key={item.accountId}>
+              {t("sourceMismatch", {
+                account: accountName(item.accountId),
+                used: formatMoney(item.used, payday.currency, locale, { compact: true }),
+                amount: formatMoney(item.amount, payday.currency, locale, { compact: true }),
+              })}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </Card>
   );
 }
@@ -620,19 +690,20 @@ function TransferSummary({
 function TransfersStep({
   payday,
   envelopes,
+  accounts,
   locale,
-  last,
   canWrite,
 }: {
   payday: PaydayView;
   envelopes: Envelope[];
+  accounts: BalanceAccount[];
   locale: string;
-  /** Senza il passo Saldi questo e l'ultimo: qui si chiude. */
-  last: boolean;
   canWrite: boolean;
 }) {
   const t = useTranslations("payday");
   const envelopeById = new Map(envelopes.map((envelope) => [envelope.id, envelope]));
+  const home = homeOf(accounts);
+  const accountName = nameOf(accounts, envelopes);
   const pending = payday.lines.filter((line) => line.plannedCents !== 0 && !line.done).length;
 
   return (
@@ -659,6 +730,12 @@ function TransfersStep({
             .filter((line) => line.plannedCents !== 0)
             .map((line) => {
               const envelope = line.envelopeId ? envelopeById.get(line.envelopeId) : undefined;
+              const sourceId = line.sourceAccountId ?? payday.accountId;
+              // Da dove partono i soldi, solo quando c'e davvero da spostarli.
+              const from =
+                envelope && sourceId && home(sourceId) !== home(envelope.accountId)
+                  ? `${accountName(home(sourceId))} → `
+                  : "";
               return (
                 <li key={line.id} className="flex items-center gap-3 py-3">
                   <form action={toggleAllocationAction} className="flex min-w-0 flex-1 items-center gap-3">
@@ -683,9 +760,10 @@ function TransfersStep({
                       <span className="block truncate font-semibold text-ink">{line.label}</span>
                       <span className="block truncate text-xs text-ink-muted">
                         {envelope
-                          ? envelope.name === envelope.mainAccountName
-                            ? envelope.name
-                            : `${envelope.mainAccountName} · ${envelope.name}`
+                          ? from +
+                            (envelope.name === envelope.mainAccountName
+                              ? envelope.name
+                              : `${envelope.mainAccountName} · ${envelope.name}`)
                           : t("noEnvelope")}
                       </span>
                     </span>
@@ -706,74 +784,20 @@ function TransfersStep({
             {payday.lines.filter((line) => line.done).length} /{" "}
             {payday.lines.filter((line) => line.plannedCents !== 0).length}
           </p>
-          {last ? null : (
-            <Link
-              href={`/payday/${payday.id}?step=4`}
-              className="mt-4 flex h-12 w-full items-center justify-center rounded-full bg-accent font-semibold text-white hover:bg-accent-hover"
-            >
-              {t("goToBalances")}
-            </Link>
-          )}
           <Link
             href={`/payday/${payday.id}?step=2`}
-            className={cn(
-              "flex h-11 w-full items-center justify-center rounded-full bg-surface-2 font-semibold text-ink",
-              last ? "mt-4" : "mt-2",
-            )}
+            className="mt-4 flex h-11 w-full items-center justify-center rounded-full bg-surface-2 font-semibold text-ink"
           >
             {t("backToAllocation")}
           </Link>
         </Card>
-        {last ? <CloseCard payday={payday} locale={locale} canWrite={canWrite} /> : null}
-      </div>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Passo 4 — saldi e chiusura
-// ---------------------------------------------------------------------------
-
-function BalancesStep({
-  payday,
-  accounts,
-  locale,
-  today,
-  canWrite,
-}: {
-  payday: PaydayView;
-  accounts: BalanceAccount[];
-  locale: string;
-  today: string;
-  canWrite: boolean;
-}) {
-  const t = useTranslations("payday");
-  const tCommon = useTranslations("common");
-
-  return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
-      {canWrite ? (
-        <div className="space-y-4">
-          <p className="text-sm text-ink-secondary">{t("balancesStep")}</p>
-          <BalancesPanel compact accounts={accounts} locale={locale} today={today} />
-        </div>
-      ) : null}
-
-      <div className="space-y-2 lg:sticky lg:top-20">
         <CloseCard payday={payday} locale={locale} canWrite={canWrite} />
-        {/* Come nell'app: dall'ultimo passo si torna ai bonifici. */}
-        <Link
-          href={`/payday/${payday.id}?step=3`}
-          className="flex h-11 w-full items-center justify-center rounded-full font-semibold text-ink hover:bg-surface-2"
-        >
-          {tCommon("back")}
-        </Link>
       </div>
     </div>
   );
 }
 
-/** Chiusura e riapertura: nell'ultimo passo, Saldi se c'e, altrimenti Bonifici. */
+/** Chiusura e riapertura, sotto la checklist degli spostamenti. */
 function CloseCard({
   payday,
   locale,

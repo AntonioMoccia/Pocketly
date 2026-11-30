@@ -459,6 +459,11 @@ export const allocations = pgTable(
     percentBasis: percentBasis().notNull().default("gross"),
     /** Movimento bancario che spunta la riga da solo (fase 2, F2.8). */
     transactionId: uuid(),
+    /**
+     * Conto da cui partono i soldi della riga, quando l'entrata e fatta di
+     * piu accrediti su conti diversi. Vuoto: il conto dell'entrata.
+     */
+    sourceAccountId: uuid().references(() => accounts.id, { onDelete: "set null" }),
   },
   (t) => [
     index("allocations_income_idx").on(t.incomeEventId),
