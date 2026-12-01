@@ -6,7 +6,7 @@
  * giorno, e dopo un 429 si aspetta. "Aggiorna ora" passa gli header PSU e
  * non consuma quel limite.
  */
-import { and, desc, eq, inArray, isNull, lt, lte, max, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, lt, lte, max, or, sql } from "drizzle-orm";
 import { db } from "@api/db";
 import { accounts, balanceSnapshots, bankAccounts, bankConnections, envelopes, households, transactions } from "@api/db/schema";
 import { type BankProvider, BankProviderError, type PsuContext } from "@api/bank";
@@ -295,9 +295,15 @@ async function syncBankAccount(
           kind: row.kind,
         })),
       )
-      .onConflictDoNothing({ target: [transactions.accountId, transactions.providerRef] })
-      .returning({ id: transactions.id });
-    imported += inserted.length;
+      // Un movimento gia importato senza testo ("—") prende quello nuovo, se
+      // ora la banca ne da uno; tutto il resto non si tocca.
+      .onConflictDoUpdate({
+        target: [transactions.accountId, transactions.providerRef],
+        set: { description: sql`excluded.description` },
+        setWhere: sql`${transactions.description} = '—' and excluded.description <> '—'`,
+      })
+      .returning({ id: transactions.id, fresh: sql<boolean>`xmax = 0` });
+    imported += inserted.filter((row) => row.fresh).length;
   }
 
   const lastDate = mapped.reduce<string | null>(

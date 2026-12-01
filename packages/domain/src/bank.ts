@@ -20,6 +20,10 @@ export type BankTxInput = {
   creditorName?: string;
   debtorName?: string;
   remittance?: string[];
+  /** Nota della banca sul movimento: alcune banche mettono qui la causale. */
+  note?: string;
+  /** Descrizione del tipo di operazione ("Card payment", "Interest"). */
+  bankCodeDescription?: string;
 };
 
 export type MappedBankTx = {
@@ -102,14 +106,17 @@ export function mapBankTransactions(rows: BankTxInput[]): MappedBankTx[] {
     // La controparte e chi riceve per un addebito, chi paga per un accredito.
     const counterparty =
       clean(row.creditDebit === "DBIT" ? row.creditorName : row.debtorName, 200) || null;
+    // L'impronta resta quella di sempre (causale o controparte): cosi un
+    // movimento gia importato si riconosce anche se ora ha un testo migliore.
+    const basis = clean((row.remittance ?? []).filter(Boolean).join(" ")) || counterparty || "—";
     const description =
-      clean((row.remittance ?? []).filter(Boolean).join(" ")) || counterparty || "—";
+      basis !== "—" ? basis : clean(row.note) || clean(row.bankCodeDescription) || "—";
 
     let providerRef: string;
     if (row.entryReference && refCount.get(row.entryReference) === 1) {
       providerRef = `eb:${row.entryReference}`;
     } else {
-      const base = `fp:${fingerprint({ date: bookedDate, amountCents, description, counterparty })}`;
+      const base = `fp:${fingerprint({ date: bookedDate, amountCents, description: basis, counterparty })}`;
       const count = seen.get(base) ?? 0;
       seen.set(base, count + 1);
       providerRef = count === 0 ? base : `${base}#${count}`;

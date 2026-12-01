@@ -241,6 +241,9 @@ function toTxInput(row: Json): BankTxInput {
     creditorName: str(creditor.name) ?? undefined,
     debtorName: str(debtor.name) ?? undefined,
     remittance: asArray<unknown>(row.remittance_information).map(String),
+    note: str(row.note) ?? undefined,
+    bankCodeDescription:
+      str((isJson(row.bank_transaction_code) ? row.bank_transaction_code : {}).description) ?? undefined,
   };
 }
 
