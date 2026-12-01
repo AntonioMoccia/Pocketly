@@ -203,3 +203,21 @@ describe("state del collegamento partito dall'app", () => {
     expect(bankStateAppRedirect("app.%%%." + random)).toBeNull();
   });
 });
+
+describe("causale di riserva", () => {
+  const base = {
+    amount: { currency: "EUR", amount: "12.00" },
+    creditDebit: "DBIT" as const,
+    status: "BOOK",
+    bookingDate: "2026-11-20",
+  };
+  it("senza causale ne controparte usa la nota o il tipo di operazione, senza cambiare l'impronta", () => {
+    const [bare] = mapBankTransactions([{ ...base }]);
+    const [noted] = mapBankTransactions([{ ...base, note: "Acquisto ETF", bankCodeDescription: "Trade" }]);
+    const [typed] = mapBankTransactions([{ ...base, bankCodeDescription: "Card payment" }]);
+    expect(bare?.description).toBe("—");
+    expect(noted?.description).toBe("Acquisto ETF");
+    expect(typed?.description).toBe("Card payment");
+    expect(noted?.providerRef).toBe(bare?.providerRef);
+  });
+});
