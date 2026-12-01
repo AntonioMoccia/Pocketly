@@ -1063,7 +1063,8 @@
     "setupTitle": "Bring it all into Pocketly",
     "setupDesc": "The account with the IBAN becomes the «{bank}» account, the others become its bank Pockets, with balances read from the bank.",
     "setupButton": "Create {accounts, plural, =0 {} one {# account and } other {# accounts and }}{pockets, plural, one {# Pocket} other {# Pockets}}",
-    "setupDone": "Done: {accounts, plural, =0 {} one {# account and } other {# accounts and }}{pockets, plural, one {# Pocket created} other {# Pockets created}}."
+    "setupDone": "Done: {accounts, plural, =0 {} one {# account and } other {# accounts and }}{pockets, plural, one {# Pocket created} other {# Pockets created}}.",
+    "pickBankAccount": "Pick the bank account"
   },
   "todo": {
     "title": "{count, plural, =1 {To do · 1} other {To do · #}}",

@@ -56,18 +56,24 @@ export async function AccountBankLink({
         .map((bankAccount) => ({
           id: bankAccount.id,
           name: bankAccount.name ?? "",
+          bank: connection.aspspName,
+          iban: Boolean(bankAccount.ibanMasked),
           label: `${connection.aspspName} · ${bankAccount.name ?? bankAccount.ibanMasked ?? "—"}`,
         })),
     );
 
-  // Proposta: un Pocket con lo stesso nome, o per un conto principale il
-  // conto corrente nella sua valuta. Si puo sempre cambiare.
+  // Proposta solo se e evidente: stesso nome, o un conto principale e la
+  // banca che porta il suo nome ("BPER" e "BPER Banca"). Altrimenti si sceglie
+  // a mano: proporre il primo conto della lista abbinava la banca sbagliata.
   const normalize = (value: string) => value.trim().toLocaleLowerCase();
+  const sameBank = (bank: string) => {
+    const a = normalize(bank);
+    const b = normalize(account.name);
+    return a.length > 0 && b.length > 0 && (a.includes(b) || b.includes(a));
+  };
   const suggested =
     available.find((option) => normalize(option.name) === normalize(account.name)) ??
-    (account.parentId
-      ? undefined
-      : available.find((option) => normalize(option.name) === normalize(`Conto ${account.currency}`)));
+    (account.parentId ? undefined : available.find((option) => option.iban && sameBank(option.bank)));
   // Pocket della banca: gli altri conti della stessa connessione e valuta.
   // Si propone il Pocket con lo stesso nome, altrimenti di crearlo.
   const pocketIds = new Set(pockets.map((pocket) => pocket.id));
@@ -188,6 +194,7 @@ export async function AccountBankLink({
             {canWrite && options.length > 0 ? (
               <AttachBankForm
                 accountId={account.id}
+                suggestedId={suggested?.id ?? null}
                 options={options.map(({ id, label }) => ({ id, label }))}
               />
             ) : null}

@@ -10,9 +10,12 @@ import { Button, Select } from "@/components/ui";
 export function AttachBankForm({
   accountId,
   options,
+  suggestedId,
 }: {
   accountId: string;
   options: { id: string; label: string }[];
+  /** Solo un abbinamento evidente arriva gia scelto. */
+  suggestedId: string | null;
 }) {
   const t = useTranslations("bank");
   const tAll = useTranslations();
@@ -21,7 +24,16 @@ export function AttachBankForm({
   return (
     <form action={action} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="accountId" value={accountId} />
-      <Select name="bankAccountId" required className="w-auto min-w-56 flex-1" aria-label={t("linkTo")}>
+      <Select
+        name="bankAccountId"
+        required
+        defaultValue={suggestedId ?? ""}
+        className="w-auto min-w-56 flex-1"
+        aria-label={t("linkTo")}
+      >
+        <option value="" disabled>
+          {t("pickBankAccount")}
+        </option>
         {options.map((option) => (
           <option key={option.id} value={option.id}>
             {option.label}
