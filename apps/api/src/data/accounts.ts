@@ -225,7 +225,7 @@ export type AccountInput = {
 
 export { DomainError } from "@pocketly/domain/errors";
 
-const DEFAULT_POCKET_NAME = "Principale";
+const DEFAULT_POCKET_NAME = "Conto";
 
 /**
  * Controlli che non si possono esprimere come vincoli SQL:

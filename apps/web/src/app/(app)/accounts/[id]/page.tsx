@@ -29,7 +29,6 @@ import { cn, pocketDot } from "@/components/ui";
 import { coverageFor, listEnvelopes } from "@/data/envelopes";
 import { EnvelopeBar } from "@/components/charts";
 import { CoverPanel } from "../../envelopes/[id]/cover-panel";
-import { LeftoverForm } from "../../envelopes/[id]/leftover-form";
 import { archiveAccountAction, deleteAccountAction } from "@/app/actions/accounts";
 import { ConfirmButton } from "@/components/confirm-button";
 
@@ -93,6 +92,18 @@ export default async function AccountDetailPage({
   const children = accounts.filter((row) => row.parentId === id && !row.archived);
   const total = totalWithChildren(accounts, id, context.household.baseCurrency, rates);
   const parent = account.parentId ? accounts.find((row) => row.id === account.parentId) : null;
+  // I soldi sul conto, fuori dai Pocket: non sono un Pocket, stanno in testa.
+  const ownPocket = children.find((row) => row.isDefault);
+  const inApp = isContainer
+    ? envelopes.filter(
+        (envelope) =>
+          !envelope.archived && envelope.kind === "virtual" && (envelope.accountId === id || envelope.accountId === ownPocket?.id),
+      )
+    : [];
+  const inAppCents = inApp.reduce((sum, envelope) => sum + Math.max(0, envelope.availableCents), 0);
+  const onAccountCents = (ownPocket?.balanceCents ?? 0) - inAppCents;
+  const inPocketsCents =
+    children.filter((row) => !row.isDefault).reduce((sum, row) => sum + row.balanceCents, 0) + inAppCents;
 
   return (
     <div className="space-y-5">
@@ -125,7 +136,10 @@ export default async function AccountDetailPage({
           </p>
           <p className="mt-1 text-xs text-ink-muted">
             {isContainer
-              ? t("accountTotalHelp")
+              ? t("onAccountLine", {
+                  onAccount: formatMoney(onAccountCents, account.currency, context.locale, { compact: true }),
+                  inPockets: formatMoney(inPocketsCents, account.currency, context.locale, { compact: true }),
+                })
               : account.balanceDate
                 ? t("balanceAt", { date: formatDate(account.balanceDate, context.locale) })
                 : t("noBalance")}
@@ -141,16 +155,9 @@ export default async function AccountDetailPage({
           </Card>
         ) : null}
 
-        <Card className="p-5">
-          <p className="text-sm text-ink-secondary">{t("category")}</p>
-          <p className="mt-1 font-semibold text-ink">{t(`categories.${account.category}`)}</p>
-          <p className="mt-1 text-xs text-ink-muted">
-            {account.liquid ? t("liquidYes") : t("liquidNo")}
-          </p>
-        </Card>
       </div>
 
-      {budget && !account.isDefault ? (
+      {budget && !account.isDefault && !isContainer ? (
         <Card className="p-5">
           <div className="grid gap-4 sm:grid-cols-3">
             <div>
@@ -177,24 +184,6 @@ export default async function AccountDetailPage({
             <p className="mt-3 text-sm font-medium text-critical">{t("budgetOverspent")}</p>
           ) : null}
         </Card>
-      ) : null}
-
-      {budget && !account.isDefault ? (
-        <LeftoverForm
-          envelope={{
-            id: budget.id,
-            name: budget.name,
-            kind: budget.kind,
-            accountId: budget.accountId,
-            color: budget.color,
-            leftoverPolicy: budget.leftoverPolicy,
-            sweepToEnvelopeId: budget.sweepToEnvelopeId,
-          }}
-          options={envelopes
-            .filter((envelope) => !envelope.archived)
-            .map((envelope) => ({ id: envelope.id, name: envelope.name, mainAccountName: envelope.mainAccountName }))}
-          canWrite={canWrite}
-        />
       ) : null}
 
       {budget?.overspent && coverage && canWrite ? (
@@ -309,44 +298,39 @@ export default async function AccountDetailPage({
             ) : null}
           </CardHeader>
           <CardBody>
-            <TableWrap>
-              <Table>
-                <thead>
-                  <tr>
-                    <Th>{t("name")}</Th>
-                    <Th className="text-right">{tCommon("amount")}</Th>
-                    <Th>{t("updated")}</Th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {children.map((row) => (
-                    <tr key={row.id}>
-                      <Td>
-                        <Link href={`/accounts/${row.id}`} className="font-medium text-ink hover:underline">
-                          {row.name}
-                        </Link>
-                        {row.isDefault ? (
-                          <span className="ml-2 text-xs text-ink-muted">{t("defaultPocket")}</span>
-                        ) : null}
-                      </Td>
-                      <Td className="tabular text-right font-semibold">
-                        {formatMoney(row.balanceCents, row.currency, context.locale)}
-                      </Td>
-                      <Td className="text-ink-muted">
-                        {row.balanceDate ? formatDate(row.balanceDate, context.locale) : t("neverUpdated")}
-                      </Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            </TableWrap>
+            <ul className="divide-y divide-border">
+              {children
+                .filter((row) => !row.isDefault)
+                .map((row) => (
+                  <li key={row.id}>
+                    <Link href={`/accounts/${row.id}`} className="flex items-center justify-between gap-3 py-3 hover:opacity-80">
+                      <span className="min-w-0 truncate font-semibold text-ink">{row.name}</span>
+                      <span className="tabular shrink-0 font-bold text-ink">
+                        {formatMoney(row.balanceCents, row.currency, context.locale, { compact: true })}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              {inApp.map((envelope) => (
+                <li key={envelope.id}>
+                  <Link href={`/envelopes/${envelope.id}`} className="flex items-center justify-between gap-3 py-3 hover:opacity-80">
+                    <span className="min-w-0 truncate font-semibold text-ink">{envelope.name}</span>
+                    <span className="tabular shrink-0 font-bold text-ink">
+                      {formatMoney(envelope.availableCents, envelope.accountCurrency, context.locale, { compact: true })}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </CardBody>
         </Card>
       ) : (
+        <details className="group rounded-card border border-border bg-surface-1">
+          <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 font-semibold text-ink">
+            {t("history")}
+            <span aria-hidden="true" className="text-ink-muted transition-transform group-open:rotate-180">▾</span>
+          </summary>
         <Card>
-          <CardHeader>
-            <CardTitle>{t("history")}</CardTitle>
-          </CardHeader>
           <CardBody>
             {history.length === 0 ? (
               <p className="text-sm text-ink-muted">{t("historyEmpty")}</p>
@@ -376,11 +360,21 @@ export default async function AccountDetailPage({
             )}
           </CardBody>
         </Card>
+        </details>
       )}
 
+      {/* Tutto quello che si tocca di rado sta chiuso qui. */}
+      <details className="group rounded-card border border-border bg-surface-1">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 font-semibold text-ink">
+            {account.parentId ? t("settingsPocket") : t("settingsAccount")}
+            <span aria-hidden="true" className="text-ink-muted transition-transform group-open:rotate-180">▾</span>
+          </summary>
+        <div className="space-y-4 border-t border-border p-5">
+          <p className="text-sm text-ink-secondary">
+            {t(`categories.${account.category}`)} · {account.liquid ? t("liquidYes") : t("liquidNo")}
+          </p>
       {canWrite ? (
         <section className="space-y-3">
-          <h2 className="text-lg font-bold text-ink">{t("edit")}</h2>
           <AccountForm
             account={{
               id: account.id,
@@ -433,6 +427,8 @@ export default async function AccountDetailPage({
             ? t("archiveContainerHelp")
             : t("archiveHelp")}
       </p>
+        </div>
+      </details>
     </div>
   );
 }
