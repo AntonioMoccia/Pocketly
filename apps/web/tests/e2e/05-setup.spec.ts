@@ -80,20 +80,15 @@ test("un'entrata scritta a mano si ripartisce subito", async () => {
   await page.waitForURL(/\/payday\?transaction=/);
 });
 
-test("un Pocket nell'app nasce dal conto e sceglie cosa fare degli avanzi", async () => {
+test("un Pocket solo in Pocketly nasce dal conto", async () => {
   await page.goto("/accounts");
   await page.getByRole("link", { name: /\+ Pocket/ }).first().click();
-  await expect(page.getByText("Dove stanno i soldi?")).toBeVisible();
+  await expect(page.getByText("Esiste anche nell'app della banca?")).toBeVisible();
 
   await page.getByLabel("Nome").fill("Viaggi");
   await page.getByRole("button", { name: "Crea Pocket" }).click();
   await page.waitForURL(/\/envelopes\//);
   await expect(page.getByRole("heading", { name: "Viaggi" })).toBeVisible();
-
-  await page.getByLabel("Avanzi a fine mese").selectOption("sweep");
-  await page.getByLabel("In quale Pocket").selectOption({ index: 1 });
-  await page.getByRole("button", { name: "Salva" }).click();
-  await expect(page.getByText("Salvato.")).toBeVisible();
 });
 
 test("piu entrate si scelgono dai movimenti e si ripartiscono insieme", async () => {

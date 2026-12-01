@@ -9,11 +9,10 @@ import { ratesForDate } from "@/data/fx";
 import { buildAccountTree, totalWithChildren } from "@pocketly/domain/networth";
 import { formatMoney, toMajor } from "@pocketly/domain/money";
 import { daysBetween, startOfMonth, today } from "@pocketly/domain/date";
-import { budgetMonthParam, overspentEnvelopes, parseBudgetMonth, shiftBudgetMonth } from "@pocketly/domain/budget";
+import { budgetMonthParam, parseBudgetMonth, shiftBudgetMonth } from "@pocketly/domain/budget";
 import { Alert, Button, Card, EmptyState, LinkButton, PageHeader, cn, pocketTone } from "@/components/ui";
 import { renewBankConnectionAction } from "@/app/actions/bank";
 import { BalancesPanel } from "./balances-panel";
-import { EnvelopeBar } from "@/components/charts";
 import { MoveForm } from "../budget/move-form";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +53,6 @@ export default async function AccountsPage({
     currentNetWorth(household.baseCurrency),
   ]);
   const liveEnvelopes = envelopes.filter((envelope) => !envelope.archived);
-  const overspent = overspentEnvelopes(liveEnvelopes);
   const realOf = new Map(
     liveEnvelopes.filter((envelope) => envelope.kind === "real").map((envelope) => [envelope.accountId, envelope]),
   );
@@ -162,7 +160,10 @@ export default async function AccountsPage({
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow={t("summary", { institutions: groups.size, accounts: accounts.length })}
+        eyebrow={t("totalLine", {
+          total: formatMoney(netWorth.totalCents, household.baseCurrency, locale, { compact: true }),
+          accounts: roots.length,
+        })}
         title={t("title")}
         actions={
           canWrite ? (
@@ -200,47 +201,6 @@ export default async function AccountsPage({
           </Link>
         ) : null}
       </nav>
-
-      {accounts.length > 0 ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Card className="p-4">
-            <p className="text-sm text-ink-secondary">{t("tileNetWorth")}</p>
-            <p className="tabular mt-1 text-2xl font-extrabold text-ink">
-              {formatMoney(netWorth.totalCents, household.baseCurrency, locale, { compact: true })}
-            </p>
-          </Card>
-          {overspent.length > 0 ? (
-            <Link
-              href={overspent[0]!.kind === "real" ? `/accounts/${overspent[0]!.accountId}` : `/envelopes/${overspent[0]!.id}`}
-              className="rounded-card bg-critical-soft p-4 hover:opacity-90"
-            >
-              <p className="text-sm text-ink-secondary">{t("tileToCover")}</p>
-              <p className="tabular mt-1 text-2xl font-extrabold text-critical">
-                {formatMoney(
-                  overspent.reduce((sum, envelope) => sum + envelope.overspentByCents, 0),
-                  household.baseCurrency,
-                  locale,
-                  { compact: true },
-                )}
-              </p>
-              <p className="text-sm font-semibold text-critical">
-                {overspent.map((envelope) => envelope.name).join(", ")} · {t("tileCover")}
-              </p>
-            </Link>
-          ) : (
-            <Card className="p-4">
-              <p className="text-sm text-ink-secondary">{t("tileToCover")}</p>
-              <p className="mt-1 text-2xl font-extrabold text-good">0</p>
-              <p className="text-sm text-ink-secondary">{tBudget("allGood")}</p>
-            </Card>
-          )}
-          <Link href="/accounts/balances" className="rounded-card bg-surface-2 p-4 hover:bg-surface-3">
-            <p className="text-sm text-ink-secondary">{t("tileStale")}</p>
-            <p className="mt-1 text-2xl font-extrabold text-ink">{stale.length}</p>
-            <p className="text-sm font-semibold text-accent">{t("updateShort")}</p>
-          </Link>
-        </div>
-      ) : null}
 
       {expiring.map((connection) => (
         <Alert
@@ -358,9 +318,29 @@ export default async function AccountsPage({
 
                       return (
                         <li key={root.id} className="space-y-2">
-                          {group.roots.length > 1 ? (
-                            <p className="text-sm font-semibold text-ink-secondary">{account.name}</p>
-                          ) : null}
+                          {/* I soldi sul conto non sono un Pocket: stanno qui, in testa. */}
+                          <Link
+                            href={`/accounts/${root.id}`}
+                            className="flex flex-wrap items-baseline gap-x-2 text-sm text-ink-secondary hover:text-ink"
+                          >
+                            {group.roots.length > 1 ? <span className="font-semibold">{account.name}</span> : null}
+                            <span>
+                              {pockets.length + inApp.length > 0
+                                ? t("onAccountLine", {
+                                    onAccount: formatMoney(unassigned, account.currency, locale, { compact: true }),
+                                    inPockets: formatMoney(
+                                      pockets.reduce((sum, pocket) => sum + pocket.balanceCents, 0) +
+                                        inApp.reduce((sum, envelope) => sum + Math.max(0, envelope.availableCents), 0),
+                                      account.currency,
+                                      locale,
+                                      { compact: true },
+                                    ),
+                                  })
+                                : t("onAccountOnly", {
+                                    onAccount: formatMoney(unassigned, account.currency, locale, { compact: true }),
+                                  })}
+                            </span>
+                          </Link>
                           <ul className="space-y-1.5">
                             {pockets.map((pocket, index) => {
                               const envelope = realOf.get(pocket.id);
@@ -370,22 +350,14 @@ export default async function AccountsPage({
                                   <PocketRow
                                     href={`/accounts/${pocket.id}`}
                                     name={pocket.name}
-                                    tag={t("tagInBank")}
-                                    dashed={false}
                                     toneIndex={index}
                                     critical={Boolean(envelope?.overspent)}
                                     amount={formatMoney(pocket.balanceCents, pocket.currency, locale, { compact: true })}
                                     detail={
-                                      envelope && (budgeted > 0 || envelope.spentCents > 0)
-                                        ? t("rowSpentOf", {
-                                            spent: plain(envelope.spentCents, pocket.currency),
-                                            budgeted: plain(budgeted, pocket.currency),
-                                          })
-                                        : envelope?.leftoverPolicy === "accumulate"
-                                          ? t("rowAccumulates")
-                                          : t("rowNoSpending")
+                                      envelope?.overspent
+                                        ? t("rowOverspent")
+                                        : t("rowSpent", { spent: plain(envelope?.spentCents ?? 0, pocket.currency) })
                                     }
-                                    bar={envelope ? { spent: envelope.spentCents, assigned: budgeted } : null}
                                   />
                                 </li>
                               );
@@ -395,37 +367,17 @@ export default async function AccountsPage({
                                 <PocketRow
                                   href={`/envelopes/${envelope.id}`}
                                   name={envelope.name}
-                                  tag={t("tagInApp")}
-                                  dashed
                                   toneIndex={envelope.color}
                                   critical={envelope.overspent}
                                   amount={formatMoney(envelope.availableCents, envelope.accountCurrency, locale, { compact: true })}
-                                  detail={t("rowSpentOf", {
-                                    spent: plain(envelope.spentCents, envelope.accountCurrency),
-                                    budgeted: plain(Math.max(0, envelope.budgetedCents), envelope.accountCurrency),
-                                  })}
-                                  bar={{ spent: envelope.spentCents, assigned: Math.max(0, envelope.budgetedCents) }}
+                                  detail={
+                                    envelope.overspent
+                                      ? t("rowOverspent")
+                                      : t("rowSpent", { spent: plain(envelope.spentCents, envelope.accountCurrency) })
+                                  }
                                 />
                               </li>
                             ))}
-                            <li>
-                              <Link
-                                href={`/accounts/${root.id}`}
-                                className="flex items-baseline justify-between gap-3 rounded-xl px-3 py-2 text-ink-secondary hover:bg-surface-2"
-                              >
-                                <span className="min-w-0 truncate">
-                                  {t("mainBalance")}
-                                  {account.category === "investments" ? (
-                                    <span className="text-xs text-ink-muted"> · {t("marketValue")}</span>
-                                  ) : (
-                                    <span className="text-xs text-ink-muted"> · {t("rowUnassignedHint")}</span>
-                                  )}
-                                </span>
-                                <span className="tabular shrink-0 font-semibold">
-                                  {formatMoney(unassigned, account.currency, locale, { compact: true })}
-                                </span>
-                              </Link>
-                            </li>
                           </ul>
                           {canWrite ? (
                             <Link
@@ -478,53 +430,36 @@ export default async function AccountsPage({
   );
 }
 
-/** Una riga di Pocket: nome e dove sta, quanto ne resta, la barra del mese. */
+/** Una riga di Pocket: il nome, quanto ha speso nel mese, quanto resta. */
 function PocketRow({
   href,
   name,
-  tag,
-  dashed,
   toneIndex,
   critical,
   amount,
   detail,
-  bar,
 }: {
   href: string;
   name: string;
-  tag: string;
-  dashed: boolean;
   toneIndex: number;
   critical: boolean;
   amount: string;
   detail: string;
-  bar: { spent: number; assigned: number } | null;
 }) {
   return (
     <Link
       href={href}
       className={cn(
-        "grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-3 py-2.5 hover:opacity-90",
+        "flex items-center gap-3 rounded-xl px-3 py-2.5 hover:opacity-90",
         critical ? "bg-critical-soft" : "bg-surface-2",
       )}
     >
-      <span className="flex min-w-0 items-center gap-2">
-        <span aria-hidden="true" className={cn("size-2.5 shrink-0 rounded-[4px]", pocketTone(toneIndex))} />
-        <span className="truncate font-semibold text-ink">{name}</span>
-        <span
-          className={cn(
-            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold text-ink-secondary",
-            dashed ? "border border-dashed border-border-strong" : "bg-surface-1",
-          )}
-        >
-          {tag}
-        </span>
+      <span aria-hidden="true" className={cn("size-2.5 shrink-0 rounded-full", pocketTone(toneIndex))} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold text-ink">{name}</span>
+        <span className={cn("block truncate text-xs", critical ? "text-critical" : "text-ink-muted")}>{detail}</span>
       </span>
-      <span className="hidden min-w-0 sm:block">
-        {bar ? <EnvelopeBar spent={bar.spent} assigned={bar.assigned} /> : null}
-        <span className="mt-1 block truncate text-xs text-ink-muted">{detail}</span>
-      </span>
-      <span className={cn("tabular text-right font-bold", critical ? "text-critical" : "text-ink")}>{amount}</span>
+      <span className={cn("tabular shrink-0 text-right font-bold", critical ? "text-critical" : "text-ink")}>{amount}</span>
     </Link>
   );
 }

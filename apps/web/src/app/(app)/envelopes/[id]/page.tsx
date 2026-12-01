@@ -8,7 +8,6 @@ import { formatDate, startOfMonth, today } from "@pocketly/domain/date";
 import { Badge, Card, EmptyState, PageHeader, cn } from "@/components/ui";
 import { EnvelopeBar } from "@/components/charts";
 import { CoverPanel } from "./cover-panel";
-import { LeftoverForm } from "./leftover-form";
 
 import { BackLink } from "@/components/back-link";
 
@@ -53,12 +52,7 @@ export default async function EnvelopePage({
       {/* Come nel disegno: le etichette stanno accanto al nome del Pocket. */}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <h1 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">{envelope.name}</h1>
-        <Badge tone="accent">
-          {t(`kinds.${envelope.kind}`)} · {envelope.accountName}
-        </Badge>
-        <span className="rounded-full border border-border px-3 py-1 text-xs font-semibold text-ink-secondary">
-          {envelope.leftoverPolicy === "sweep" ? t("policySweep") : t("policyAccumulate")}
-        </span>
+        <Badge tone="accent">{envelope.accountName}</Badge>
       </header>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] lg:items-start">
@@ -168,21 +162,6 @@ export default async function EnvelopePage({
             <p className="mt-1 text-sm text-ink-secondary">{t("healthyDesc")}</p>
           </Card>
         )}
-        <LeftoverForm
-          envelope={{
-            id: envelope.id,
-            name: envelope.name,
-            kind: envelope.kind,
-            accountId: envelope.accountId,
-            color: envelope.color,
-            leftoverPolicy: envelope.leftoverPolicy,
-            sweepToEnvelopeId: envelope.sweepToEnvelopeId,
-          }}
-          options={allEnvelopes
-            .filter((row) => !row.archived)
-            .map((row) => ({ id: row.id, name: row.name, mainAccountName: row.mainAccountName }))}
-          canWrite={canWrite}
-        />
         </div>
       </div>
     </div>

@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { useTranslations } from "next-intl";
 import { createPocketAction } from "@/app/actions/accounts";
 import { idleState } from "@/lib/action-state";
-import { AmountInput, Button, Card, Field, Input, Select, cn } from "@/components/ui";
+import { AmountInput, Button, Card, Field, Input, cn } from "@/components/ui";
 
 type EnvelopeOption = { id: string; name: string; mainAccountName: string };
 
@@ -23,7 +23,6 @@ export function PocketForm({
   const tCommon = useTranslations("common");
   const [state, action, pending] = useActionState(createPocketAction, idleState);
   const [where, setWhere] = useState<"bank" | "app">("app");
-  const [leftover, setLeftover] = useState<"accumulate" | "sweep">("accumulate");
 
   const option = (
     group: string,
@@ -57,9 +56,7 @@ export function PocketForm({
   const errorText =
     state.status !== "error"
       ? null
-      : state.messageKey === "accounts.sweepTargetRequired"
-        ? t("sweepTargetRequired")
-        : state.messageKey === "balances.invalidAmount"
+      : state.messageKey === "balances.invalidAmount"
           ? t("pocketInvalidBalance")
           : tCommon("error");
 
@@ -74,7 +71,7 @@ export function PocketForm({
 
         <fieldset className="space-y-2.5">
           <legend className="mb-2.5 text-sm font-medium text-ink-secondary">{t("pocketWhere")}</legend>
-          {option("where", "bank", where, () => setWhere("bank"), t("pocketInBank"), t("pocketInBankDesc", { account: parent.name }))}
+          {option("where", "bank", where, () => setWhere("bank"), t("pocketInBank", { account: parent.name }), t("pocketInBankDesc"))}
           {option("where", "app", where, () => setWhere("app"), t("pocketInApp"), t("pocketInAppDesc", { account: parent.name }))}
           {where === "bank" ? (
             parent.linked ? (
@@ -87,32 +84,6 @@ export function PocketForm({
           ) : (
             <p className="rounded-card bg-surface-2 p-3 text-sm text-ink-secondary">{t("pocketInAppStart")}</p>
           )}
-        </fieldset>
-
-        <fieldset className="space-y-2.5">
-          <legend className="mb-2.5 text-sm font-medium text-ink-secondary">{t("pocketLeftover")}</legend>
-          {option("leftoverPolicy", "accumulate", leftover, () => setLeftover("accumulate"), t("pocketAccumulate"), t("pocketAccumulateDesc"))}
-          {option("leftoverPolicy", "sweep", leftover, () => setLeftover("sweep"), t("pocketSweep"), t("pocketSweepDesc"))}
-          {leftover === "sweep" ? (
-            <Field label={t("pocketSweepTo")} htmlFor="sweepToEnvelopeId">
-              <Select id="sweepToEnvelopeId" name="sweepToEnvelopeId" required defaultValue="">
-                <option value="" disabled>
-                  {t("pocketSweepChoose")}
-                </option>
-                {[...new Set(envelopes.map((envelope) => envelope.mainAccountName))].map((group) => (
-                  <optgroup key={group} label={group}>
-                    {envelopes
-                      .filter((envelope) => envelope.mainAccountName === group)
-                      .map((envelope) => (
-                        <option key={envelope.id} value={envelope.id}>
-                          {envelope.name}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </Select>
-            </Field>
-          ) : null}
         </fieldset>
 
         {errorText ? (

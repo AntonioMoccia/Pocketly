@@ -36,6 +36,13 @@
       "when": 1796039630400,
       "tag": "0004_allocation_source",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796115600000,
+      "tag": "0005_account_own_balance",
+      "breakpoints": true
     }
   ]
 }
